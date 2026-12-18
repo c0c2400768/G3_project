@@ -159,42 +159,58 @@ __ICON_RULES__
 .ui-meal-meta { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .95rem; opacity: .8; }
 .ui-meal-meta b { font-weight: 700; }
 
-/* サイドバー：アイコンを上、ラベルを下に並べたナビ（上から ホーム／提案／好み登録／分析／自作レシピ） */
-@media (min-width: 768px) {
-  [data-testid="stSidebar"]:not([aria-expanded="false"]) { width: 92px !important; min-width: 92px !important; }
-}
-[data-testid="stSidebarNavItems"] { padding: .4rem .25rem; gap: .3rem; align-items: stretch; }
+/* サイドバーのナビ：アイコン＋ラベル（上から ホーム／提案／好み登録／分析／自作レシピ）
+   2026-12-18 変更（第11回ユーザー評価「サイドバーがバグっている」「アイコンを押すと画面がちらつく」への対応）：
+   以前は CSS でサイドバーの幅を 92px に固定していた。この CSS はページを移るたびに読み込み直されるため、
+   移動の瞬間だけ元の幅（約250px）に戻ってから 92px に縮み、ちらついて見えていた。また Streamlit の
+   幅の調整（つまみ・最小幅200px）と食い違い、開閉や幅の変更がおかしくなっていた。
+   幅は Streamlit に任せ、項目は「アイコン＋ラベル」の横並びにした。 */
+[data-testid="stSidebarNavItems"] { padding: .4rem .35rem; gap: .25rem; align-items: stretch; }
 [data-testid="stSidebarNavLinkContainer"] { width: 100%; }
-[data-testid="stSidebarNavLink"] { display: flex !important; flex-direction: column; align-items: center;
+[data-testid="stSidebarNavLink"] { display: flex !important; flex-direction: row; align-items: center;
     width: 100%; box-sizing: border-box;
-    justify-content: center; gap: .3rem; padding: .65rem .1rem !important; border-radius: 16px; text-align: center;
+    justify-content: flex-start; gap: .7rem; padding: .6rem .8rem !important; border-radius: 14px;
     text-decoration: none; transition: background .15s; }
 [data-testid="stSidebarNavLink"]:hover { background: rgba(242, 103, 79, .10); }
-[data-testid="stSidebarNavLink"]::before { content: ""; display: block; width: 1.7rem; height: 1.7rem;
+[data-testid="stSidebarNavLink"]::before { content: ""; display: block; flex: 0 0 auto; width: 1.4rem; height: 1.4rem;
     background-color: currentColor; opacity: .75;
     -webkit-mask: var(--nav-m) center / contain no-repeat; mask: var(--nav-m) center / contain no-repeat; }
-[data-testid="stSidebarNavLink"] span { font-size: .74rem !important; line-height: 1.3; white-space: normal;
-    word-break: keep-all; overflow-wrap: anywhere; }
+[data-testid="stSidebarNavLink"] span { font-size: .95rem !important; line-height: 1.3; white-space: nowrap; }
 [data-testid="stSidebarNavLink"][aria-current="page"] { background: rgba(242, 103, 79, .18); color: __ACCENT__; }
 [data-testid="stSidebarNavLink"][aria-current="page"]::before { opacity: 1; }
 [data-testid="stSidebarNavLink"][aria-current="page"] span { font-weight: 800; color: __ACCENT__; }
 /* 1つ目は app.py（表示名が "app"）なので「ホーム」に差し替える */
-[data-testid="stSidebarNavItems"] > :nth-child(1) [data-testid="stSidebarNavLink"] span { font-size: 0 !important; }
+[data-testid="stSidebarNavItems"] > :nth-child(1) [data-testid="stSidebarNavLink"] span { display: none !important; }
 [data-testid="stSidebarNavItems"] > :nth-child(1) [data-testid="stSidebarNavLink"]::after { content: "ホーム";
-    font-size: .74rem; line-height: 1.3; font-weight: inherit; white-space: nowrap; }
+    font-size: .95rem; line-height: 1.3; font-weight: inherit; white-space: nowrap; }
 __NAV_ICON_RULES__
 
 /* ---- トップ画面：条件入力（キー付きの要素だけに効かせ、他ページの見た目は変えない） ---- */
 .ui-field { display: flex; align-items: center; gap: .6rem; margin: .9rem 0 .45rem; font-weight: 700; font-size: 1.1rem; }
 .ui-field > .ui-i { width: 1.45rem; height: 1.45rem; color: __ACCENT__; }
-.ui-field .ui-help { display: inline-flex; opacity: .55; cursor: help; }
+/* 「?」の説明（2026-12-18 変更）。以前はブラウザの title 属性で出していたが、表示まで1秒ほど待つ必要があり、
+   スマホでは出ないため「ツールチップが反応しない」と指摘された。カーソルを乗せる／タップするとすぐ出す */
+.ui-field .ui-help { position: relative; display: inline-flex; opacity: .6; cursor: help; outline: none; }
+.ui-field .ui-help:hover, .ui-field .ui-help:focus, .ui-field .ui-help:focus-within { opacity: 1; }
 .ui-field .ui-help .ui-i { width: 1.1rem; height: 1.1rem; }
+.ui-field .ui-tip { display: none; position: absolute; left: 50%; top: calc(100% + .45rem); transform: translateX(-30%);
+    z-index: 1000; width: max-content; max-width: min(320px, 80vw); padding: .55rem .75rem; border-radius: 10px;
+    background: #1f2535; color: #fff; font-size: .85rem; font-weight: 400; line-height: 1.6;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .25); white-space: normal; pointer-events: none; }
+.ui-field .ui-help:hover .ui-tip, .ui-field .ui-help:focus .ui-tip, .ui-field .ui-help:active .ui-tip { display: block; }
 .ui-steptag { display: inline-flex; align-items: center; gap: .4rem; min-width: 5.2rem; font-size: .9rem;
               opacity: .9; white-space: nowrap; }
 .ui-steptag .ui-i { width: 1.25rem; height: 1.25rem; }
 .ui-steptag-inc .ui-i { color: __ACCENT__; }
-[class*="st-key-dec_"], [class*="st-key-inc_"] { flex: 1 1 0; min-width: 4rem; }
-[class*="st-key-dec_"] button, [class*="st-key-inc_"] button { min-height: 2.4rem; padding: .1rem .3rem;
+/* 増減の1行（−大 −小［値］+小 +大）。ボタンは同じ幅、値の欄は約2.4倍の幅。スマホでも折り返さない */
+[class*="st-key-stepper_"] { flex-wrap: nowrap !important; }
+[class*="st-key-stepper_"] > [class*="st-key-dec_"], [class*="st-key-stepper_"] > [class*="st-key-inc_"] { flex: 1 1 0 !important; min-width: 0 !important; }
+[class*="st-key-stepper_"] > .st-key-budget_v, [class*="st-key-stepper_"] > .st-key-prep_v { flex: 2.4 1 0 !important; min-width: 0 !important; }
+@media (max-width: 640px) {
+  .st-key-budget_v input, .st-key-prep_v input { font-size: 1.4rem !important; padding-right: 1.8rem !important; }
+  [class*="st-key-dec_"] button p, [class*="st-key-inc_"] button p { font-size: .85rem !important; }
+}
+[class*="st-key-dec_"] button, [class*="st-key-inc_"] button { min-height: 3.2rem; padding: .1rem .2rem;
     border-radius: 999px; font-size: 1rem; font-weight: 600; width: 100%; }
 [class*="st-key-dec_"] button p, [class*="st-key-inc_"] button p { font-size: 1rem; font-weight: 600; }
 [class*="st-key-inc_"] button { color: __ACCENT__; border-color: rgba(242, 103, 79, .55); background: rgba(242, 103, 79, .06); }
@@ -215,14 +231,15 @@ __NAV_ICON_RULES__
 .st-key-confirm button p { font-size: 1.2rem; font-weight: 700; }
 
 /* 金額・時間の入力欄：大きな数字を中央に出し、単位は右に。内蔵の＋−矢印はボタンがあるので隠す */
-.st-key-budget_v input, .st-key-prep_v input { font-size: 2rem; font-weight: 800; text-align: center;
-    padding: .5rem 2.8rem .5rem .5rem; height: auto; line-height: 1.2; }
+/* 2026-12-18：中くらいの画面幅で数字が欠けたため、画面幅に合わせて文字を小さくし、単位の余白も詰めた */
+.st-key-budget_v input, .st-key-prep_v input { font-size: clamp(1.25rem, 2.1vw, 2rem); font-weight: 800; text-align: center;
+    padding: .5rem 1.9rem .5rem .3rem; height: auto; line-height: 1.2; min-width: 0; }
 .st-key-budget_v [data-testid="stNumberInputContainer"], .st-key-prep_v [data-testid="stNumberInputContainer"] {
     position: relative; border-radius: 14px; }
 .st-key-budget_v [data-testid="stNumberInputContainer"]::after { content: "円"; }
 .st-key-prep_v [data-testid="stNumberInputContainer"]::after { content: "分"; }
 .st-key-budget_v [data-testid="stNumberInputContainer"]::after, .st-key-prep_v [data-testid="stNumberInputContainer"]::after {
-    position: absolute; right: .9rem; top: 50%; transform: translateY(-50%); font-size: 1.05rem; opacity: .75;
+    position: absolute; right: .6rem; top: 50%; transform: translateY(-50%); font-size: 1rem; opacity: .75;
     pointer-events: none; }
 .st-key-budget_v [data-testid="stNumberInputStepUp"], .st-key-budget_v [data-testid="stNumberInputStepDown"],
 .st-key-prep_v [data-testid="stNumberInputStepUp"], .st-key-prep_v [data-testid="stNumberInputStepDown"] { display: none; }
@@ -239,9 +256,13 @@ __NAV_ICON_RULES__
 .ui-pv-sh .ui-i { width: 1.3rem; height: 1.3rem; opacity: .8; }
 .ui-pv-s small { font-size: .78rem; font-weight: 400; opacity: .8; }
 .ui-pv-s b { white-space: nowrap; }
+/* 2026-12-18：列が狭いと朝・昼・夜の3枚がカードの外にはみ出していた。最小幅を決めて自動で折り返す */
+.ui-rich .ui-pv-slots { grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); }
+.ui-rich .ui-pv-k { flex-wrap: wrap; }
+.ui-rich .ui-pv-row { gap: .5rem; flex-wrap: wrap; }
 .ui-pv-row .ui-pv-lab { display: flex; align-items: center; gap: .5rem; font-weight: 700; }
 .ui-pv-row .ui-pv-lab .ui-i { width: 1.5rem; height: 1.5rem; }
-.ui-rich { display: flex; flex-direction: column; padding: 1.4rem 1.5rem; height: 100%; box-sizing: border-box; }
+.ui-rich { display: flex; flex-direction: column; padding: 1.4rem 1.5rem; box-sizing: border-box; }
 .ui-rich .ui-pv-k { font-size: 2.3rem; }
 .ui-rich .ui-pv-k span { font-size: 1rem; }
 .ui-rich .ui-pv-slots { margin: 1.2rem 0; gap: .7rem; }
@@ -249,12 +270,19 @@ __NAV_ICON_RULES__
 .ui-rich .ui-pv-s b { font-size: 1.2rem; }
 .ui-rich .ui-pv-row { font-size: 1rem; padding-bottom: .9rem; }
 .ui-rich .ui-pv-row b { font-size: 1.3rem; }
-.ui-rich .ui-pv-note { font-size: .95rem; margin-top: auto; }
-/* 目安カードのある列を、横に並んだ左の列と同じ高さまで伸ばす（途中の入れ物もすべて伸ばす） */
-[data-testid="stHorizontalBlock"]:has(.ui-rich) { align-items: stretch !important; }
-[data-testid="stHorizontalBlock"]:has(.ui-rich) > [data-testid="stColumn"]:has(.ui-rich) { align-self: stretch !important; }
-[data-testid="stColumn"]:has(.ui-rich) *:has(.ui-rich), [data-testid="stColumn"] > .ui-rich { height: 100% !important; }
-.ui-rich { min-height: 100%; }
+.ui-rich .ui-pv-note { font-size: .95rem; }
+/* 2026-12-18：以前は左の条件カードと同じ高さまで伸ばしていたが、中身が増えないのに縦に長い灰色の面が
+   残るため（評価で指摘）、中身の高さにした。画面を下に動かしても見えるよう、上に貼り付ける */
+@media (min-width: 1101px) {
+  [data-testid="stColumn"]:has(.ui-rich) { position: sticky; top: 4rem; align-self: flex-start; }
+}
+/* 画面幅が1100px以下（サイドバーを開いたノートPC・タブレット）では、条件カードと目安カードを縦に並べる。
+   Streamlit の列は640px未満でしか縦に並ばず、その間の幅では数字が欠けていた */
+@media (max-width: 1100px) {
+  [data-testid="stHorizontalBlock"]:has(.ui-rich) { flex-wrap: wrap !important; }
+  [data-testid="stHorizontalBlock"]:has(.ui-rich) > [data-testid="stColumn"] {
+      flex: 1 1 100% !important; width: 100% !important; min-width: 100% !important; }
+}
 </style>
 """
 
@@ -465,8 +493,10 @@ def meal_cards(meals: list[dict]) -> None:
 
 
 def field_label(text: str, icon: str, help: str | None = None) -> None:
-    """入力欄の見出し（アイコン＋文字。help があれば ? マークにカーソルを乗せると表示）。"""
-    h = (f'<span class="ui-help" title="{html.escape(help, quote=True)}"><span class="ui-i ui-i-help"></span></span>'
+    """入力欄の見出し（アイコン＋文字。help があれば ? マークにカーソルを乗せる／タップすると説明を表示）。"""
+    # tabindex を付けて、タップ（フォーカス）でも説明が出るようにする。aria-label は読み上げ用
+    h = (f'<span class="ui-help" tabindex="0" role="note" aria-label="{html.escape(help, quote=True)}">'
+         f'<span class="ui-i ui-i-help"></span><span class="ui-tip">{html.escape(help)}</span></span>'
          if help else "")
     st.markdown(
         f'<div class="ui-field"><span class="ui-i ui-i-{icon}"></span><span>{html.escape(text)}</span>{h}</div>',

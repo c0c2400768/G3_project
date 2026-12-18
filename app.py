@@ -9,7 +9,7 @@ import streamlit as st
 
 st.set_page_config(page_title="学生の食事判断支援アプリ", page_icon="🍚", layout="wide")
 
-from src import config, db, ui  # noqa: E402  （set_page_config は最初に呼ぶ必要がある）
+from src import auth, config, db, ui  # noqa: E402  （set_page_config は最初に呼ぶ必要がある）
 from src.data_loader import load_meals  # noqa: E402
 from src.sources import sources_markdown  # noqa: E402
 
@@ -44,31 +44,9 @@ with top_right.popover(current_user or "ログイン / 登録", icon=":material/
         if st.button("ログアウト", key="logout", width="stretch"):
             st.session_state["user"] = None
             st.rerun()
-    elif not db_ok:
-        st.warning("データベースに接続できないため、登録・ログインは使えません。ログインなしで提案できます。")
-        reason = db.unavailable_reason()
-        if reason:
-            st.caption(f"原因の候補：{reason}")
     else:
-        mode = st.radio("方法", ["ログイン", "新規登録"], horizontal=True, label_visibility="collapsed", key="auth_mode")
-        nickname = st.text_input("ニックネーム（1〜20文字）", max_chars=db.NICKNAME_MAX, key="auth_nickname")
-        pin = st.text_input("パスワード（数字4桁）", type="password", max_chars=4, key="auth_pin")
-        pin2 = ""
-        if mode == "新規登録":
-            pin2 = st.text_input("パスワード（確認）", type="password", max_chars=4, key="auth_pin2")
-            st.caption("忘れた場合は再設定できず、新しいニックネームでの登録になります。")
-        st.caption("個人情報（本名・連絡先など）はニックネームに入れないでください。ログインしなくても提案は使えます。")
-        if st.button(mode, key="auth_go", type="primary", width="stretch"):
-            if mode == "新規登録" and pin != pin2:
-                st.toast("パスワード（確認）が一致しません。", icon=":material/error:")
-            else:
-                ok, msg = (db.register if mode == "新規登録" else db.login)(nickname, pin)
-                if ok:
-                    st.session_state["user"] = db.normalize_nickname(nickname)
-                    st.toast(f"{st.session_state['user']}さんとしてログインしました。", icon=":material/check_circle:")
-                    st.rerun()
-                else:
-                    st.toast(msg, icon=":material/error:")
+        # 2026-12-18：フォームは src/auth.py に移した（ログインが必要な各ページでも同じものを出すため）
+        auth.login_form("top")
 
 logged_in = bool(st.session_state["user"])
 
@@ -78,14 +56,23 @@ ui.hero_stats(
     "予算・準備時間・栄養の条件から、費用がいちばん安い朝・昼・夜の組み合わせを提案します。",
     [("外食のみ（例）", "1,170円", False, "soup"), ("最適な組み合わせ（例）", "763円", True, "pot"),
      ("1か月の節約（例）", "約12,000円", False, "coins")],
-    note="例は、女性・ふつう・予算1,500円・準備時間90分の場合の結果です（自炊の光熱費・買い物時間を含む）。条件によって変わります。",
+    note="例は、女性・ふつう・予算2,000円・準備時間90分の場合の結果です（自炊の光熱費・買い物時間を含む）。条件によって変わります。",
 )
 
 # ---------- 入力の範囲と刻み ----------
-BUDGET_MIN, BUDGET_MAX = 500, 5000
+# 2026-12-18 変更（第11回ユーザー評価への対応）
+#  - 増減ボタンを「−500 −100［値］+100 +500」の1行に並べ直した（以前は2行で、減らす行と増やす行で
+#    大小の並びが逆になっていて使いにくいという指摘が3件）。予算は500円単位でも動かせるようにした。
+#  - 予算は直接入力なら10円単位で入れられる（以前は100円単位に丸めていた。「調整の幅が制限されている」への対応）。
+#  - 初期の予算を1,500円 → 2,000円にした。男性・ふつう・準備90分では、外食のみで栄養の基準を満たす最小が
+#    約1,530円のため、1,500円だと最初の画面で「外食との比較」が出なかった。
+BUDGET_MIN, BUDGET_MAX = 500, 5000   # 分析ページの予算の入力範囲（500〜5,000円）と合わせる
+BUDGET_STEP = 10                     # 直接入力の丸め
+BUDGET_DEFAULT = 2000
+BUDGET_BUTTONS = (100, 500)          # 増減ボタンの幅（小・大）
 PREP_MIN, PREP_MAX = min(config.PREP_GRID), max(config.PREP_GRID)
-BUDGET_STEP = 100
-PREP_STEP = config.PREP_GRID[1] - config.PREP_GRID[0]  # 15分。分析ページ・最適化のグリッドと合わせる
+PREP_STEP = config.PREP_GRID[1] - config.PREP_GRID[0]  # 15分。分析ページの準備時間スライダー（15分刻み）と合わせる
+PREP_BUTTONS = (15, 30)
 SEX_ICON = {"男性": "man", "女性": "woman"}
 ACT_ICON = {"低い": "event_seat", "ふつう": "directions_walk", "高い": "directions_run"}
 
@@ -111,26 +98,33 @@ def _on_type(key: str, lo: int, hi: int, step: int) -> None:
 
 
 # 値は session_state に持つ（ボタンで増減するため）。前回確定した条件があればそれを初期値にする
-st.session_state.setdefault("budget_v", _snap(prev.get("budget", 1500), BUDGET_MIN, BUDGET_MAX, BUDGET_STEP))
+st.session_state.setdefault("budget_v", _snap(prev.get("budget", BUDGET_DEFAULT), BUDGET_MIN, BUDGET_MAX, BUDGET_STEP))
 st.session_state.setdefault("prep_v", _snap(prev.get("max_prep", 90), PREP_MIN, PREP_MAX, PREP_STEP))
 
 
 def stepper(key: str, label: str, icon: str, lo: int, hi: int, step: int,
-            dec: list[int], inc: list[int], help: str | None = None) -> int:
-    """大きな数値と、減らす／増やすボタンの組。現在の値を返す。"""
+            buttons: tuple[int, int], help: str | None = None) -> int:
+    """数直線のように「−大 −小［値］+小 +大」を1行に並べた入力。現在の値を返す。
+
+    buttons: 増減ボタンの幅 (小, 大)。例 (100, 500) なら −500 −100［値］+100 +500。
+    値の欄はクリックして直接入力もできる（Enter か枠の外をクリックで確定し、step 刻みに丸める）。
+    """
     ui.field_label(label, icon, help)
-    c_val, c_btn = st.columns([2, 5], vertical_alignment="center")
-    with c_val:
-        # クリックして直接入力もできる（Enter か枠の外をクリックで確定）。ボタンの増減と同じ値を共有する
+    small, big = buttons
+
+    def _btn(d: int) -> None:
+        kind = "dec" if d < 0 else "inc"
+        st.button(f"{d:+,}".replace("-", "−"), key=f"{kind}_{key}_{abs(d)}", on_click=_adjust,
+                  args=(key, d, lo, hi, step), width="stretch")
+
+    # st.columns はスマホ幅で縦に積まれてしまうため、折り返さない横並びの入れ物にする（幅の配分は ui.py の CSS）
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"stepper_{key}"):
+        _btn(-big)
+        _btn(-small)
         st.number_input(label, min_value=lo, max_value=hi, step=step, format="%d", key=key,
                         label_visibility="collapsed", on_change=_on_type, args=(key, lo, hi, step))
-    with c_btn:
-        for kind, steps in (("dec", dec), ("inc", inc)):
-            with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-                ui.step_tag(kind)
-                for d in steps:
-                    st.button(f"{d:+,}".replace("-", "−"), key=f"{kind}_{key}_{abs(d)}", on_click=_adjust,
-                              args=(key, d, lo, hi, step), width="stretch")
+        _btn(small)
+        _btn(big)
     return st.session_state[key]
 
 
@@ -174,10 +168,9 @@ with left:
                  f"{config.SHORTFALL_YEN_PER_KCAL}円/kcal で費用に換算して上乗せし、量が少なすぎる案が上位に来ないようにします。"
                  "朝食なしなどで案が出ないときに使います。",
         )
-        budget = stepper("budget_v", "1日の予算", "wallet", BUDGET_MIN, BUDGET_MAX, BUDGET_STEP,
-                         [-1000, -100], [100, 1000])
-        max_prep = stepper("prep_v", "1日の準備時間の上限", "clock", PREP_MIN, PREP_MAX, PREP_STEP,
-                           [-30, -15], [15, 30],
+        budget = stepper("budget_v", "1日の予算", "wallet", BUDGET_MIN, BUDGET_MAX, BUDGET_STEP, BUDGET_BUTTONS,
+                         help=f"{BUDGET_MIN:,}〜{BUDGET_MAX:,}円。数字をクリックすると直接入力できます（10円単位）。")
+        max_prep = stepper("prep_v", "1日の準備時間の上限", "clock", PREP_MIN, PREP_MAX, PREP_STEP, PREP_BUTTONS,
                            help="自炊の買い物・調理・片付けと、外食の移動・待ち時間を合わせた1日の合計の上限")
         with st.expander("詳細設定（好み・自作レシピ）", icon=":material/settings:"):
             lam = st.slider(
