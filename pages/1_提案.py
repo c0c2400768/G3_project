@@ -111,12 +111,13 @@ else:
     # 朝・昼・夜の配分。朝食なしなら 0 : 3/7 : 4/7（昼と夜で1日分）
     ratio = config.SLOT_RATIO_NO_BREAKFAST if skip_breakfast else config.SLOT_RATIO
 
-    def _slots(df):
+    def _slots(df, tol=None):
         """食事の表に朝・昼・夜の候補の印を付ける。朝食なしなら、朝を「朝食なし」1件だけにする。
 
         提案と「外食のみとの比較」の両方で同じ作り方をするため、関数にまとめた。
+        tol は枠の kcal の幅。省略時はこのページの設定（slot_tol）を使う。
         """
-        sl = opt.assign_slots(df, kcal_target, ratio, slot_tol)
+        sl = opt.assign_slots(df, kcal_target, ratio, slot_tol if tol is None else tol)
         return opt.add_skip_breakfast(sl) if skip_breakfast else sl
 
     slot = _slots(meals)
@@ -129,6 +130,29 @@ else:
         base = opt.optimize_topn(_slots(opt.filter_meal_mode(all_meals, "eatout")), cond["budget"], cond["max_prep"],
                                  opt_target, config.AUX_NUTRIENTS, n=1, shortfall=shortfall)
         res["eatout_cost"] = float(base["plans"][0]["total_cost"]) if base["feasible"] else None
+    # 解なしのとき：予算だけ／準備時間だけを、解が出る最小の値まで広げて1案ずつ探す（条件に最も近い候補）
+    if not res["feasible"]:
+        res["closest"] = []
+        r = res["reason"] or {}
+        for kind, limit in (("budget", r.get("budget")), ("prep", r.get("prep_time"))):
+            if limit is None:
+                continue
+            b = math.ceil(limit) if kind == "budget" else cond["budget"]
+            t = math.ceil(limit) if kind == "prep" else cond["max_prep"]
+            alt = opt.optimize_topn(slot, b, t, opt_target, config.AUX_NUTRIENTS, likes=likes,
+                                    lam=cond.get("lam", 0), n=1, shortfall=shortfall)
+            if alt["feasible"]:
+                res["closest"].append((kind, alt["plans"][0]))
+        # 栄養が原因のとき（または予算・準備時間を広げても案がないとき）は、
+        # 栄養だけを「目安」にして、予算・準備時間を守る案を1つ探す（不足分を示すため）
+        if not ignore_nutrition and (r.get("nutrition") or r.get("slot_empty") or not res["closest"]):
+            soft = {k: (target[k][0], config.SHORTFALL_YEN_PER_KCAL * u)
+                    for k, u in config.SHORTFALL_KCAL_PER_UNIT.items() if k in target and target[k][0] is not None}
+            alt = opt.optimize_topn(_slots(meals, config.SLOT_TOL_RELAXED), cond["budget"], cond["max_prep"],
+                                    {k: (None, None) for k in target}, config.AUX_NUTRIENTS, likes=likes,
+                                    lam=cond.get("lam", 0), n=1, shortfall=soft)
+            if alt["feasible"]:
+                res["closest"].append(("nutrition", alt["plans"][0]))
     bar.progress(1.0, text="完了 100%")
     bar.empty()
     st.session_state["proposal"] = {"key": cache_key, "res": res}
@@ -176,12 +200,6 @@ def show_reason(reason: dict) -> None:
         items.append("直近に選んだ料理を除外しています。除外をやめると解が出る場合があります。")
     for t in items:
         st.warning(t)
-
-
-if not res["feasible"]:
-    show_reason(res["reason"])
-    st.page_link("app.py", label="条件を変更する")
-    st.stop()
 
 
 # ---------- 解あり：案の表示 ----------
@@ -281,9 +299,51 @@ def save_today(plan: dict) -> None:
     st.toast(msg, icon=":material/check_circle:" if ok else ":material/error:")
 
 
-def show_plan(plan: dict, n: int) -> None:
+def off_nutrients(totals: dict) -> list[str]:
+    """基準から外れている栄養を「エネルギー（下限の77%）」の形で返す（2026-12-18 追加）。
+
+    nutrition_adequacy の判定が「不足」なら下限に対する割合、「超過」なら上限に対する割合を付ける。
+    """
+    aux_reference = config.AUX_REFERENCE_BY_SEX.get(cond["sex"], config.AUX_REFERENCE)
+    ad = opt.nutrition_adequacy(totals, target, aux_reference)
+    out = []
+    for _, a in ad[ad["status"] == "不足"].iterrows():
+        out.append(f"{ur.LABELS.get(a['nutrient'], a['nutrient'])}（下限の{a['total'] / a['lower'] * 100:.0f}%）")
+    for _, a in ad[ad["status"] == "超過"].iterrows():
+        out.append(f"{ur.LABELS.get(a['nutrient'], a['nutrient'])}（上限の{a['total'] / a['upper'] * 100:.0f}%で超過）")
+    return out
+
+
+def show_why(plan: dict, n: int) -> None:
+    """この案を出した理由を、並べ方と条件の余裕から2〜3行で示す（2026-12-18 追加）。
+
+    入力: 案（optimize_topn の plans の1つ）と、何番目の案か（0 始まり）。
+    """
+    first = plans[0]
+    diff = plan["total_cost"] - first["total_cost"]
+    vs1 = f"案1より{abs(diff):,.0f}円{'高い' if diff >= 0 else '安い'}"
+    if ignore_nutrition:
+        rank = ("費用に栄養の不足の換算額を足した評価が、最も小さい案です。" if n == 0 else
+                f"案1の次に評価（費用＋不足の換算額）がよい案です（{vs1}）。それまでの案と2食以上違います。")
+    elif cond.get("lam", 0) > 0 and likes:  # 好き度が未登録なら好みは効かないので、安い順の説明にする
+        rank = (f"好みを反映した評価額（総コスト − {cond['lam']}×好き度の差の合計）が最も小さい案です。" if n == 0 else
+                f"好みを反映した評価額が案1の次に小さい案です（{vs1}）。それまでの案と2食以上違います。")
+        rank += f"この案の好き度の差の合計は {plan.get('like_sum', 0):+.0f} です（普通＝3との差）。"
+    else:
+        rank = ("予算・準備時間・栄養の条件をすべて満たす組み合わせの中で、最も安い案です。" if n == 0 else
+                f"それまでの案と2食以上違う組み合わせの中で最も安い案です（{vs1}）。")
+    room = (f"予算まで残り **{cond['budget'] - plan['total_cost']:,.0f}円**、"
+            f"準備時間は上限まで残り **{cond['max_prep'] - plan['totals']['prep_min']:.0f}分** です。")
+    ui.section("この案を出した理由", "check")
+    st.markdown(f"- {rank}\n- {room}")
+
+
+def show_plan(plan: dict, n: int, compare: bool = True) -> None:
     sel = plan["selected"]
     totals = plan["totals"]
+
+    if compare:
+        show_why(plan, n)
 
     c1, c2, c3 = st.columns(3)
     c1.metric("総コスト", f"{plan['total_cost']:,.0f}円")
@@ -318,7 +378,8 @@ def show_plan(plan: dict, n: int) -> None:
         st.button("この案にする（今日の献立として記録）", key=f"choose_{n}", icon=":material/event_available:",
                   on_click=save_today, args=(plan,),
                   help=f"記録した料理は、トップで「直近の料理を除外」を選ぶと、翌日から{config.RECENT_DAYS}日間候補から外れます。")
-    show_savings(plan)
+    if compare:
+        show_savings(plan)
     show_ingredients(sel)
 
     # 自作レシピが含まれる場合：作成者と、栄養がAIの概算であることを示す
@@ -365,6 +426,36 @@ def show_plan(plan: dict, n: int) -> None:
         st.dataframe(detail, hide_index=True)
         st.caption("補助の栄養は食事摂取基準（2025年版・18〜29歳）で判定します（女性の鉄は判定しません）。自作レシピに未入力の項目があると「データなし」です。")
 
+
+if not res["feasible"]:
+    show_reason(res["reason"])
+    closest = res.get("closest", [])
+    if closest:
+        ui.section("条件に最も近い候補", "utensils")
+        st.caption("条件を1つだけ少し広げると出る案です。どの条件がどれだけ足りないかを示します。")
+        for n_c, (kind, plan) in enumerate(closest):
+            if kind == "budget":
+                over = plan["total_cost"] - cond["budget"]
+                st.warning(f"予算を **{over:,.0f}円** オーバーする案です（予算 {cond['budget']:,}円 → "
+                           f"この案 {plan['total_cost']:,.0f}円）。準備時間・栄養の条件は満たしています。")
+            elif kind == "prep":
+                over = plan["totals"]["prep_min"] - cond["max_prep"]
+                st.warning(f"準備時間を **{over:.0f}分** オーバーする案です（上限 {cond['max_prep']}分 → "
+                           f"この案 {plan['totals']['prep_min']:.0f}分）。予算・栄養の条件は満たしています。")
+            else:  # nutrition：栄養を目安にした案。不足分を示す
+                pct = plan["totals"]["kcal"] / kcal_target * 100
+                sf = plan.get("shortfall_yen", 0.0)
+                off = off_nutrients(plan["totals"])
+                st.warning(f"栄養の基準を満たさない案です。予算・準備時間の条件は満たしています。"
+                           f"エネルギーは目標の **{pct:.0f}%**（{plan['totals']['kcal']:,.0f} / {kcal_target:,} kcal）で、"
+                           f"エネルギー・たんぱく質の不足を費用に換算すると約 **{sf:,.0f}円** 分です"
+                           f"（{config.SHORTFALL_YEN_PER_KCAL}円/kcal）。"
+                           + (f"基準から外れている栄養：{'、'.join(off)}。" if off else "")
+                           + "下の「栄養の充足度」で確認できます。")
+            show_plan(plan, 100 + n_c, compare=False)
+            st.divider()
+    st.page_link("app.py", label="条件を変更する")
+    st.stop()
 
 plans = res["plans"]
 # 結果の見出し。「目安」のときは並び順が費用順ではない（不足の換算額を含む）ので、見出しで明示する
