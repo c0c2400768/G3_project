@@ -116,6 +116,9 @@ else:
         # 「目安」のときは外食のみも同じ換算で選ぶ（量の少ない外食だけで比べないため）
         base = opt.optimize_topn(_slots(opt.filter_meal_mode(all_meals, "eatout")), cond["budget"], cond["max_prep"],
                                  opt_target, config.AUX_NUTRIENTS, n=1, shortfall=shortfall)
+        if not base["feasible"]:
+            base = opt.optimize_topn(_slots(opt.filter_meal_mode(all_meals, "eatout")), float("inf"),
+                                     cond["max_prep"], opt_target, config.AUX_NUTRIENTS, n=1)
         res["eatout_cost"] = float(base["plans"][0]["total_cost"]) if base["feasible"] else None
     bar.progress(1.0, text="完了 100%")
     bar.empty()
@@ -237,11 +240,13 @@ def show_savings(plan: dict) -> None:
     word = "安い" if diff >= 0 else "高い"
     ui.section("外食だけの場合との比較", "wallet")
     c1, c2, c3 = st.columns(3)
+    if eo > cond["budget"]:
+        st.info(f"外食のみの最低費用は1日{eo:,.0f}円です。予算を{eo-cond['budget']:,.0f}円超えるため、比較用の参考額です。")
     c1.metric("外食のみ（1日）", f"{eo:,.0f}円")
     c2.metric(f"1週間（7日）", f"{abs(diff) * 7:,.0f}円", f"{word}", delta_color="normal" if diff >= 0 else "inverse")
     c3.metric(f"1か月（30日）", f"{abs(diff) * 30:,.0f}円", f"{word}", delta_color="normal" if diff >= 0 else "inverse")
-    cond_txt = ("同じ予算・準備時間で、栄養の不足を同じ換算で評価して組んだ外食のみ" if ignore_nutrition
-                else "同じ予算・準備時間・栄養の条件で組んだ最小コストの外食のみ")
+    cond_txt = ("同じ準備時間で、栄養の不足を同じ換算で評価して組んだ外食のみ" if ignore_nutrition
+                else "同じ準備時間・栄養の条件で組んだ最小コストの外食のみ")
     st.caption(
         f"この案は外食のみより1日 {abs(diff):,.0f}円{word}です。自炊の費用はロス率{config.LOSS_RATE:.0%}と光熱費{config.UTILITY_YEN_PER_MEAL}円/食、"
         f"準備時間は買い物{config.SHOP_MIN_PER_MEAL}分/食を含み（いずれも仮定）、"
