@@ -2,6 +2,7 @@
 import json
 import math
 import re
+from urllib.parse import quote
 from pathlib import Path
 
 import pandas as pd
@@ -12,7 +13,7 @@ st.set_page_config(page_title="一日の提案", page_icon="🍚", layout="wide"
 
 from src import config, db, optimize as opt, ui, user_recipes as ur, preferences  # noqa: E402
 from src.sources import ESTIMATED_EATOUT_NOTE, sources_markdown  # noqa: E402
-from src.data_loader import load_meals, load_recipes, load_snacks  # noqa: E402
+from src.data_loader import load_meals, load_recipe_search, load_recipe_steps, load_recipes, load_snacks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 # 栄養の列名 → 画面に出す単位
@@ -268,6 +269,8 @@ def nutrient_name(key: str) -> str:
 
 MEAL_INFO = load_meals().set_index("meal_id")
 RECIPES = load_recipes()
+STEPS = load_recipe_steps()  # 作り方（2026-12-18 追加）
+SEARCH_KW = load_recipe_search()  # クックパッド検索キーワード
 
 
 def clean_ingredient(name: str) -> str:
@@ -276,29 +279,44 @@ def clean_ingredient(name: str) -> str:
 
 
 def show_ingredients(sel: pd.DataFrame) -> None:
-    """自炊の食事について、材料と分量（倍率ぶん）、食材費を表示する。"""
+    """自炊の食事について、レシピ（材料と分量・作り方・食材費）を料理ごとの開閉欄で表示する。
+
+    2026-12-18 改修：1つの開閉欄にまとめると中身が分かりにくかったため、見出しを付けて料理ごとに分けた。
+    """
     cooked = sel[(sel["type"] == "自炊") & sel["recipe_id"].isin(RECIPES["recipe_id"])]
     if cooked.empty:
         return
-    with st.expander("自炊の材料と食材費（概算）"):
-        for _, r in cooked.iterrows():
-            m = re.search(r"_x([0-9.]+)$", str(r["meal_id"]))
-            portion = float(m.group(1)) if m else 1.0
-            ing = RECIPES[RECIPES["recipe_id"] == r["recipe_id"]]
-            info = MEAL_INFO.loc[r["meal_id"]] if r["meal_id"] in MEAL_INFO.index else None
-            title = f"**{ui_slot(r['slot'])}：{r['name']}**"
+    st.markdown("#### :material/menu_book: 自炊メニューのレシピ")
+    st.caption("料理名を押すと、材料・作り方・食材費が開きます。")
+    for _, r in cooked.iterrows():
+        m = re.search(r"_x([0-9.]+)$", str(r["meal_id"]))
+        portion = float(m.group(1)) if m else 1.0
+        ing = RECIPES[RECIPES["recipe_id"] == r["recipe_id"]]
+        info = MEAL_INFO.loc[r["meal_id"]] if r["meal_id"] in MEAL_INFO.index else None
+        with st.expander(f"{ui_slot(r['slot'])}：{r['name']}（{r['cost_yen']:,.0f}円）", icon=":material/skillet:"):
             if info is not None:
-                title += (f"　食材費 約{info['base_cost_yen']:,.0f}円（{config.LOSS_LABEL}{config.LOSS_RATE:.0%}込み）"
-                          f"＋光熱費 {config.UTILITY_YEN_PER_MEAL}円 ＝ {r['cost_yen']:,.0f}円")
-            st.markdown(title)
+                st.caption(f"食材費 約{info['base_cost_yen']:,.0f}円（{config.LOSS_LABEL}{config.LOSS_RATE:.0%}込み）"
+                           f"＋光熱費 {config.UTILITY_YEN_PER_MEAL}円 ＝ {r['cost_yen']:,.0f}円")
+            st.markdown("**材料**" + (f"（量×{portion:g}）" if portion != 1.0 else ""))
             st.dataframe(
                 pd.DataFrame({"材料": ing["ingredient"].map(clean_ingredient),
                               "分量(g)": (pd.to_numeric(ing["amount_g"]) * portion).round(1)}),
                 hide_index=True,
             )
+            notes = ["調味料は省いている場合があります（作り方の「お好みで」の調味料は費用に含めていません）。"]
             if info is not None and bool(info.get("price_approx")):
-                st.caption("一部の食材は、近い品目の価格で代用した概算です。")
-        st.caption("分量は量の倍率を反映しています。調味料は省いている場合があります。")
+                notes.append("一部の食材は、近い品目の価格で代用した概算です。")
+            st.caption("".join(notes))
+            # 作り方：アプリの材料・分量に合わせた手順（目安）
+            steps = STEPS[STEPS["recipe_id"] == r["recipe_id"]].sort_values("step")
+            if not steps.empty:
+                st.markdown("**作り方**（目安）" + ("　※手順中の分量は1人前。上の材料表の分量で作ってください" if portion != 1.0 else ""))
+                st.markdown("\n".join(f"{int(t.step)}. {t.text}" for t in steps.itertuples()))
+            # ほかの作り方：クックパッドの検索結果ページ。注意書きはボタンのすぐ下に置く
+            kw = SEARCH_KW.get(r["recipe_id"]) or re.sub(r"（×[0-9.]+）$", "", str(r["name"]))
+            st.link_button(f"クックパッドでほかの作り方を探す（「{kw}」）",
+                           "https://cookpad.com/jp/search/" + quote(kw), icon=":material/search:")
+            st.caption("※クックパッドのレシピは、材料や費用がこのアプリの計算と異なります。")
 
 
 def est_label(r: pd.Series) -> str:

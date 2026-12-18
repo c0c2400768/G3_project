@@ -51,3 +51,28 @@ def load_snacks() -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame()
     return pd.read_csv(path, encoding="utf-8-sig")
+
+
+@st.cache_data
+def load_recipe_steps() -> pd.DataFrame:
+    """自炊レシピの作り方（data/recipe_steps.csv。recipe_id, step, text）。2026-12-18 追加。
+
+    分量は1人前（倍率1.0）。ファイルがなければ空の表を返す（作り方なしで動く）。
+    """
+    path = DATA_DIR / "recipe_steps.csv"
+    if not path.exists():
+        return pd.DataFrame(columns=["recipe_id", "step", "text"])
+    return pd.read_csv(path, encoding="utf-8-sig")
+
+
+@st.cache_data
+def load_recipe_search() -> dict:
+    """クックパッド検索用のキーワード（data/recipe_search.csv）を {recipe_id: keyword} で返す。2026-12-18 追加。
+
+    アプリの料理名のままだと検索結果が0件になる料理があるため、件数が出ることを確認した語を使う。
+    """
+    path = DATA_DIR / "recipe_search.csv"
+    if not path.exists():
+        return {}
+    df = pd.read_csv(path, encoding="utf-8-sig")
+    return dict(zip(df["recipe_id"], df["keyword"]))
