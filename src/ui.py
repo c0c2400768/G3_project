@@ -159,31 +159,9 @@ __ICON_RULES__
 .ui-meal-meta { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .95rem; opacity: .8; }
 .ui-meal-meta b { font-weight: 700; }
 
-/* サイドバーのナビ：アイコン＋ラベル（上から ホーム／提案／好み登録／分析／自作レシピ）
-   2026-12-18 変更（第11回ユーザー評価「サイドバーがバグっている」「アイコンを押すと画面がちらつく」への対応）：
-   以前は CSS でサイドバーの幅を 92px に固定していた。この CSS はページを移るたびに読み込み直されるため、
-   移動の瞬間だけ元の幅（約250px）に戻ってから 92px に縮み、ちらついて見えていた。また Streamlit の
-   幅の調整（つまみ・最小幅200px）と食い違い、開閉や幅の変更がおかしくなっていた。
-   幅は Streamlit に任せ、項目は「アイコン＋ラベル」の横並びにした。 */
-[data-testid="stSidebarNavItems"] { padding: .4rem .35rem; gap: .25rem; align-items: stretch; }
-[data-testid="stSidebarNavLinkContainer"] { width: 100%; }
-[data-testid="stSidebarNavLink"] { display: flex !important; flex-direction: row; align-items: center;
-    width: 100%; box-sizing: border-box;
-    justify-content: flex-start; gap: .7rem; padding: .6rem .8rem !important; border-radius: 14px;
-    text-decoration: none; transition: background .15s; }
-[data-testid="stSidebarNavLink"]:hover { background: rgba(242, 103, 79, .10); }
-[data-testid="stSidebarNavLink"]::before { content: ""; display: block; flex: 0 0 auto; width: 1.4rem; height: 1.4rem;
-    background-color: currentColor; opacity: .75;
-    -webkit-mask: var(--nav-m) center / contain no-repeat; mask: var(--nav-m) center / contain no-repeat; }
-[data-testid="stSidebarNavLink"] span { font-size: .95rem !important; line-height: 1.3; white-space: nowrap; }
-[data-testid="stSidebarNavLink"][aria-current="page"] { background: rgba(242, 103, 79, .18); color: __ACCENT__; }
-[data-testid="stSidebarNavLink"][aria-current="page"]::before { opacity: 1; }
-[data-testid="stSidebarNavLink"][aria-current="page"] span { font-weight: 800; color: __ACCENT__; }
-/* 1つ目は app.py（表示名が "app"）なので「ホーム」に差し替える */
-[data-testid="stSidebarNavItems"] > :nth-child(1) [data-testid="stSidebarNavLink"] span { display: none !important; }
-[data-testid="stSidebarNavItems"] > :nth-child(1) [data-testid="stSidebarNavLink"]::after { content: "ホーム";
-    font-size: .95rem; line-height: 1.3; font-weight: inherit; white-space: nowrap; }
-__NAV_ICON_RULES__
+/* サイドバーのナビは Streamlit の標準の見た目のまま（表示名とアイコンは app.py の st.navigation で付ける）。
+   2026-12-18：以前は CSS で幅・アイコン・「ホーム」の名前を上書きしていたが、ページを移るたびに CSS が
+   読み込み直される一瞬だけ元の表示に戻り、ちらついていた（第11回ユーザー評価で指摘）ためやめた。 */
 
 /* ---- トップ画面：条件入力（キー付きの要素だけに効かせ、他ページの見た目は変えない） ---- */
 .ui-field { display: flex; align-items: center; gap: .6rem; margin: .9rem 0 .45rem; font-weight: 700; font-size: 1.1rem; }
@@ -353,11 +331,7 @@ def _image_css() -> str:
 
 def _theme_css() -> str:
     rules = "\n".join(f'.ui-i-{name} {{ --m: url("{_mask_uri(inner)}"); }}' for name, inner in _ICONS.items())
-    nav = ["home", "utensils", "heart", "chart", "book"]  # サイドバーの並び順に対応
-    nav_rules = "\n".join(
-        f'[data-testid="stSidebarNavItems"] > :nth-child({i}) [data-testid="stSidebarNavLink"] '
-        f'{{ --nav-m: url("{_mask_uri(_ICONS[name])}"); }}' for i, name in enumerate(nav, 1))
-    return (_CSS.replace("__ICON_RULES__", rules).replace("__NAV_ICON_RULES__", nav_rules)
+    return (_CSS.replace("__ICON_RULES__", rules)
             .replace("__ACCENT__", ACCENT) + _image_css())
 
 
