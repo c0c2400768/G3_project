@@ -39,3 +39,15 @@ def load_meals() -> pd.DataFrame:
 def load_recipes() -> pd.DataFrame:
     """自炊レシピの材料表（recipe_id, name, ingredient, amount_g, ...）。提案画面の「材料」表示に使う。"""
     return pd.read_csv(DATA_DIR / "recipes.csv", encoding="utf-8-sig", keep_default_na=False)
+
+
+@st.cache_data
+def load_snacks() -> pd.DataFrame:
+    """補食の候補（data/snacks.csv。src/build_snacks.py で作る）。2026-12-18 追加。
+
+    おにぎり・ゆで卵など、3食に1品だけ足せる小さな食事。ファイルがなければ空の表を返す（補食なしで動く）。
+    """
+    path = DATA_DIR / "snacks.csv"
+    if not path.exists():
+        return pd.DataFrame()
+    return pd.read_csv(path, encoding="utf-8-sig")

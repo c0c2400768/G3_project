@@ -186,6 +186,8 @@ __ICON_RULES__
 .ui-chip { font-size: .8rem; font-weight: 700; padding: .15rem .6rem; border-radius: 999px; }
 .ui-chip-cook { background: rgba(27, 175, 122, .16); color: #1baf7a; }
 .ui-chip-out { background: rgba(70, 130, 230, .16); color: #4b8ef0; }
+/* 補食のチップ（2026-12-18）。紫系 */
+.ui-chip-snack { background: rgba(150, 100, 220, .16); color: #8a5cd6; }
 /* 「朝食なし」のチップ。灰色 */
 .ui-chip-none { background: rgba(128, 128, 128, .18); color: inherit; }
 /* 栄養が推定値の食事のバッジ（「栄養推定」「AI概算」）。オレンジ系 */
@@ -535,7 +537,7 @@ def result_banner(label: str, value: str, unit: str, sub: str) -> None:
 
 
 # 献立カードの「外食／自炊」チップの色の class。ここにない type（「朝食なし」の "なし"）は灰色の ui-chip-none
-_CHIP_CLASS = {"自炊": "ui-chip-cook", "外食": "ui-chip-out"}
+_CHIP_CLASS = {"自炊": "ui-chip-cook", "外食": "ui-chip-out", "補食": "ui-chip-snack"}
 
 
 def meal_cards(meals: list[dict]) -> None:

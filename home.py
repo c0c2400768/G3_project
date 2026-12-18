@@ -120,6 +120,12 @@ with left:
         # 朝食を食べない人向け。オンにすると昼・夜の2食で1日分を計算する
         skip_breakfast = st.toggle("朝食を食べない（昼・夜の2食で1日分をとる）", value=prev.get("skip_breakfast", False),
                                    key="skip_bf")
+        # 2026-12-18 追加：補食（おにぎり・ゆで卵など）を1品足してよいか。必要なとき（栄養や費用で得なとき）だけ選ばれる
+        use_snack = st.toggle(
+            "補食を1品足してよい（手作りおにぎり・ゆで卵など）", value=prev.get("use_snack", True), key="use_snack",
+            help="3食だけでは栄養が足りない・高くつくときに、補食を1品足した案も探します。"
+                 "必要なときだけ選ばれます。価格は家で用意した場合（自炊）なので、外食のみのときは使いません。",
+        )
         # 朝食なしなどで解が出ないときの逃げ道。栄養の不足を費用に換算して並び順に反映する（ソフト制約）
         ignore_nutrition = st.toggle(
             "栄養は目安にする（不足は費用に換算）", value=prev.get("ignore_nutrition", False), key="ignore_nut",
@@ -190,6 +196,7 @@ if submitted:
         "meal_mode": meal_mode,
         "skip_breakfast": bool(skip_breakfast),
         "ignore_nutrition": bool(ignore_nutrition),
+        "use_snack": bool(use_snack),  # 2026-12-18 追加：補食を1品足してよいか
         "avoid_recent": bool(avoid_recent) if user else False,  # 記録はログイン中だけなので、未ログインでは使わない
     }
     if Path(__file__).resolve().parent.joinpath(PROPOSAL_PAGE).exists():

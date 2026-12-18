@@ -391,6 +391,8 @@ def _plan(df, idx, keys, aux_nutrients):
     cols += [a for a in aux_nutrients if a in df.columns and a not in keys]
     # 自作レシピの表示用の列（あれば付ける）
     cols += [c for c in ("owner", "ai_estimated", "recipe_id") if c in df.columns and c not in cols]
+    # 補食の列（add_snacks で足した場合。画面で補食を別の行に分けるのに使う。2026-12-18 追加）
+    cols += [c for c in df.columns if c.startswith("snack_") and c not in cols]
     cols = [c for c in cols if c in df.columns]
     selected = df.loc[list(idx), cols].copy()
     selected.insert(0, "slot", list(SLOTS))
@@ -595,3 +597,79 @@ def eatout_comparison(make_slots, budget_yen, max_prep_min, nutrition_target, au
     return {"cost": float(plan["total_cost"]), "relaxed": bool(res["relaxed"]),
             "shortfall_yen": float(plan.get("shortfall_yen", 0.0)),
             "kcal": float(plan["totals"].get("kcal", float("nan")))}
+
+
+# ---------- 補食（2026-12-18 追加。第11回ユーザー評価「予算が低いと案が出ない」への対応） ----------
+# 補食は、3食に1品だけ足せる小さな食事（おにぎり・ゆで卵など。data/snacks.csv）。
+# 最適化の関数（朝・昼・夜から1食ずつ選ぶ形）を変えずに使うため、「夜の食事＋補食1品」を1行にまとめた行を
+# 夜の候補に足す。補食を足さない夜の行もそのまま残すので、補食は必要なとき（栄養や費用で得なとき）だけ選ばれる。
+# 夜の枠に入るかどうかは、補食を足す前の夜の食事の kcal で決まる（assign_slots の後に呼ぶ）。
+SNACK_COLS = ("cost_yen", "prep_min", "kcal", "protein_g", "fat_g", "carb_g",
+              "fiber_g", "salt_g", "calcium_mg", "iron_mg", "vitamin_c_mg")
+
+
+def add_snacks(slot_df, snacks_df):
+    """夜の候補に「夜の食事＋補食1品」の行を足した表を返す。
+
+    入力
+      slot_df: assign_slots（と add_skip_breakfast）の出力。can_morning / can_lunch / can_dinner 列つき。
+      snacks_df: data/snacks.csv（meal_id, name, cost_yen, prep_min, 栄養の列）。
+    戻り値
+      新しい DataFrame。足した行は can_dinner だけ True で、recipe_id は夜の食事のもの（同じ料理の判定・好き度・
+      献立の記録は夜の食事で行う）。snack_id・snack_name と、補食ぶんの値（snack_cost_yen など）の列が付く。
+      補食なしの行は snack_id が空。
+    """
+    base = slot_df.copy()
+    base["snack_id"] = ""
+    base["snack_name"] = ""
+    for c in SNACK_COLS:
+        base[f"snack_{c}"] = 0.0
+    dinners = base[base["can_dinner"]]
+    if dinners.empty or snacks_df is None or snacks_df.empty:
+        return base
+    parts = []
+    for _, sn in snacks_df.iterrows():
+        d = dinners.copy()
+        d["meal_id"] = d["meal_id"].astype(str) + "+" + str(sn["meal_id"])
+        d["snack_id"] = str(sn["meal_id"])
+        d["snack_name"] = str(sn["name"])
+        for c in SNACK_COLS:
+            v = float(sn.get(c, 0) or 0)
+            d[f"snack_{c}"] = v
+            if c in d.columns:
+                d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0) + v
+        d["can_morning"] = False
+        d["can_lunch"] = False
+        parts.append(d)
+    return pd.concat([base, *parts], ignore_index=True)
+
+
+def split_snack(selected):
+    """選ばれた3食の表から、補食を別の行（slot="snack"）に分けた表を返す（画面の表示用）。
+
+    夜の行の値から補食ぶんを引いて夜の食事だけの値に戻し、補食の行を夜の後ろに足す。補食がなければそのまま返す。
+    合計（費用・栄養）は分ける前と同じ。
+    """
+    if "snack_id" not in selected.columns or not selected["snack_id"].astype(str).str.len().gt(0).any():
+        return selected
+    rows = []
+    for _, r in selected.iterrows():
+        sid = str(r.get("snack_id", "") or "")
+        if not sid:
+            rows.append(r)
+            continue
+        main = r.copy()
+        snack = r.copy()
+        for c in SNACK_COLS:
+            if c in r.index:
+                v = float(r.get(f"snack_{c}", 0) or 0)
+                main[c] = float(r[c]) - v
+                snack[c] = v
+        main["meal_id"] = str(r["meal_id"]).split("+")[0]
+        snack["slot"] = "snack"
+        snack["type"] = "自炊"   # 家で用意する前提の価格なので、表示も自炊（枠の名前は「補食」）
+        snack["name"] = r["snack_name"]
+        snack["meal_id"] = sid
+        snack["recipe_id"] = sid
+        rows.extend([main, snack])
+    return pd.DataFrame(rows).reset_index(drop=True)

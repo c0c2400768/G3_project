@@ -12,7 +12,7 @@ st.set_page_config(page_title="一日の提案", page_icon="🍚", layout="wide"
 
 from src import config, db, optimize as opt, ui, user_recipes as ur, preferences  # noqa: E402
 from src.sources import ESTIMATED_EATOUT_NOTE, sources_markdown  # noqa: E402
-from src.data_loader import load_meals, load_recipes  # noqa: E402
+from src.data_loader import load_meals, load_recipes, load_snacks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 UNIT = {"kcal": "kcal", "protein_g": "g", "fat_g": "g", "carb_g": "g", "fiber_g": "g", "salt_g": "g",
@@ -47,6 +47,8 @@ mode = cond.get("meal_mode", "mix")                              # 食事の種�
 skip_breakfast = bool(cond.get("skip_breakfast", False))         # 朝食なし
 avoid_recent = bool(cond.get("avoid_recent", False))             # 直近の献立を除外
 ignore_nutrition = bool(cond.get("ignore_nutrition", False))     # 栄養は目安にする（ソフト制約）
+# 補食（2026-12-18 追加）：3食に1品だけ足せる小さな食事。外食のみモードでは使わない（家で用意するものなので）
+use_snack = bool(cond.get("use_snack", True)) and mode != "eatout"
 # 最適化に渡す栄養の条件。「目安」のときは範囲を (None, None)＝制限なしにする。
 # 列名は残すので、案の栄養の合計はこれまでどおり計算・表示できる。
 # 表示（栄養の充足度）には元の target を使い、基準との差をそのまま見せる
@@ -66,6 +68,8 @@ if ignore_nutrition:
     _opts.append("栄養は目安（不足は費用に換算）")
 if avoid_recent:
     _opts.append(f"直近{config.RECENT_DAYS}日に選んだ料理を除外")
+if use_snack:
+    _opts.append("補食を1品足してよい")
 st.caption("食事の条件：" + "／".join(_opts))
 
 # ---------- 候補（自作レシピ・好き度）の読み込み ----------
@@ -122,7 +126,13 @@ else:
         sl = opt.assign_slots(df, kcal_target, ratio, slot_tol if tol is None else tol)
         return opt.add_skip_breakfast(sl) if skip_breakfast else sl
 
-    slot = _slots(meals)
+    snacks = load_snacks() if use_snack else None
+
+    def _with_snacks(sl):
+        """補食を使う設定なら、夜の候補に「夜の食事＋補食1品」を足す（外食のみとの比較には使わない）。"""
+        return opt.add_snacks(sl, snacks) if snacks is not None and not snacks.empty else sl
+
+    slot = _with_snacks(_slots(meals))
     res = opt.optimize_topn(slot, cond["budget"], cond["max_prep"], opt_target, config.AUX_NUTRIENTS,
                             likes=preferences.effective_likes(meals, likes), lam=cond.get("lam", 0),
                             on_progress=_on_progress, shortfall=shortfall)
@@ -154,7 +164,7 @@ else:
         if not ignore_nutrition and (r.get("nutrition") or r.get("slot_empty") or not res["closest"]):
             soft = {k: (target[k][0], config.SHORTFALL_YEN_PER_KCAL * u)
                     for k, u in config.SHORTFALL_KCAL_PER_UNIT.items() if k in target and target[k][0] is not None}
-            alt = opt.optimize_topn(_slots(meals, config.SLOT_TOL_RELAXED), cond["budget"], cond["max_prep"],
+            alt = opt.optimize_topn(_with_snacks(_slots(meals, config.SLOT_TOL_RELAXED)), cond["budget"], cond["max_prep"],
                                     {k: (None, None) for k in target}, config.AUX_NUTRIENTS, likes=likes,
                                     lam=cond.get("lam", 0), n=1, shortfall=soft)
             if alt["feasible"]:
@@ -300,7 +310,7 @@ def est_label(r: pd.Series) -> str:
 
 
 def ui_slot(slot: str) -> str:
-    return ur.SLOT_LABELS.get(slot, slot)
+    return "補食" if slot == "snack" else ur.SLOT_LABELS.get(slot, slot)
 
 
 def show_savings(plan: dict) -> None:
@@ -398,7 +408,8 @@ def show_why(plan: dict, n: int) -> None:
 
 
 def show_plan(plan: dict, n: int, compare: bool = True) -> None:
-    sel = plan["selected"]
+    # 補食を足した案は、夜の行から補食を分けて表示する（合計は同じ。2026-12-18 追加）
+    sel = opt.split_snack(plan["selected"])
     totals = plan["totals"]
 
     if compare:
@@ -429,6 +440,11 @@ def show_plan(plan: dict, n: int, compare: bool = True) -> None:
          "skip": r["type"] == opt.SKIP_TYPE}
         for (_, r), lab in zip(sel.iterrows(), labels)
     ])
+    snack_rows = sel[sel["slot"] == "snack"]
+    if not snack_rows.empty:
+        st.caption(f"栄養や費用の面で得になるため、補食（{'・'.join(snack_rows['name'])}）を1品足しています。"
+                   "補食の価格は、スーパーの食材で家で用意した場合です（コンビニで買うと高くなります）。"
+                   "夜に限らず、好きな時間に食べてかまいません。")
     if "栄養推定" in labels:
         st.caption(f"「栄養推定」の外食は、公式の栄養値がそろっていないため推定値を使っています：{ESTIMATED_EATOUT_NOTE}。")
     if "AI概算" in labels:
