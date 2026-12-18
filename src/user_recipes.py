@@ -22,6 +22,7 @@ RANGES = {
     "fiber_g": (0, 100), "salt_g": (0, 50), "calcium_mg": (0, 3000),
     "iron_mg": (0, 100), "vitamin_c_mg": (0, 2000),
 }
+# 列名 → 画面に出す名前（入力チェックのメッセージにも使う）
 LABELS = {
     "cost_yen": "費用", "prep_min": "準備時間", "kcal": "エネルギー", "protein_g": "たんぱく質",
     "fat_g": "脂質", "carb_g": "炭水化物", "fiber_g": "食物繊維", "salt_g": "食塩相当量",
@@ -29,6 +30,7 @@ LABELS = {
 }
 AUX = ["fiber_g", "salt_g", "calcium_mg", "iron_mg", "vitamin_c_mg"]
 
+# 自作レシピを meals.csv と同じ形にするときの列
 MEAL_COLUMNS = [
     "meal_id", "recipe_id", "name", "type", "portion", "base_cost_yen", "cost_yen", "prep_min",
     "kcal", "protein_g", "fat_g", "carb_g", "fiber_g", "salt_g", "calcium_mg", "iron_mg",

@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
+# supabase ライブラリがない環境でもアプリが起動するよう、読み込みに失敗しても止めない
 try:
     from supabase import create_client
 except ImportError:  # ライブラリ未インストールでも画面は動かす（登録なしで使える）
@@ -37,6 +38,7 @@ UNAVAILABLE_MSG = "データベースに接続できませんでした。「登�
 # ---------- 接続 ----------
 @st.cache_resource
 def _make_client(url: str, key: str):
+    """Supabase に接続するクライアントを作る（get_client が1回だけ呼ぶ）。"""
     return create_client(url, key)
 
 
@@ -52,6 +54,7 @@ def get_client():
 
 
 def _pepper() -> str | None:
+    """パスワードのハッシュに混ぜる秘密の文字列（Secrets の auth.pepper）。設定がなければ None。"""
     try:
         return st.secrets["auth"]["pepper"]
     except Exception:
@@ -85,16 +88,19 @@ def unavailable_reason() -> str | None:
 
 # ---------- 入力の検証 ----------
 def normalize_nickname(raw: str | None) -> str:
+    """ニックネームの前後の空白を取り除く（None は空文字にする）。"""
     return (raw or "").strip()
 
 
 def validate_nickname(nick: str) -> str | None:
+    """ニックネームの長さを確かめる。問題があれば画面に出すメッセージ、なければ None を返す。"""
     if not 1 <= len(nick) <= NICKNAME_MAX:
         return f"ニックネームは1〜{NICKNAME_MAX}文字で入力してください。"
     return None
 
 
 def validate_pin(pin: str | None) -> str | None:
+    """パスワードが半角数字4桁かを確かめる。問題があれば画面に出すメッセージ、なければ None を返す。"""
     if not pin or not _PIN_RE.fullmatch(pin):
         return "パスワードは半角の数字4桁で入力してください。"
     return None
@@ -109,11 +115,13 @@ def _hash_pin(pin: str, salt_hex: str, pepper: str) -> str:
 
 
 def _is_duplicate(e: Exception) -> bool:
+    """例外が「すでに同じ値がある」（PostgreSQL のエラーコード 23505）によるものかを判定する。"""
     text = str(e).lower()
     return getattr(e, "code", None) == "23505" or "23505" in text or "duplicate key" in text
 
 
 def _parse_ts(value: str | None) -> datetime | None:
+    """データベースの日時の文字列（末尾が Z の UTC）を datetime にする。空なら None。"""
     if not value:
         return None
     return datetime.fromisoformat(value.replace("Z", "+00:00"))

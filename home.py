@@ -39,6 +39,7 @@ db_ok = db.is_available()
 # ---------- 右上：ログイン／登録（ポップオーバー） ----------
 _, top_right = st.columns([4, 1])
 current_user = st.session_state["user"]
+# ログイン中ならニックネームとログアウト、未ログインならログイン／新規登録のフォーム（src/auth.py）
 with top_right.popover(current_user or "ログイン / 登録", icon=":material/person:", width="stretch"):
     if current_user:
         st.write(f"ログイン中：**{current_user}**")
@@ -90,6 +91,7 @@ stepper = inputs.stepper
 # ---------- 条件入力と、入力に合わせた目安 ----------
 left, right = st.columns([3, 2], gap="medium")
 
+# 左の列：性別・活動量・食事の種類・予算・準備時間などの条件カード
 with left:
     with st.container(border=True, key="cond_card"):
         ui.section("あなたの条件", "sliders")
@@ -162,6 +164,7 @@ with left:
             if not logged_in:
                 st.caption("好みと自分の自作レシピは、右上からログインすると使えます。")
 
+# 右の列：入力に合わせて変わる目安（目標エネルギー・朝昼夜の配分・1日の予算）
 with right:
     kcal = config.KCAL_TABLE[SEX[sex_label]][ACTIVITY[act_label]]
     ui.preview_card(
@@ -206,11 +209,13 @@ if submitted:
 
 # ---------- このアプリでできること ----------
 st.markdown("")
+# このアプリでできること（説明の一覧。押せるボタンではない）
 ui.feature_cards([
     ("list", "上位5案を比べる", "好みも反映できる"),
     ("heart", "栄養の充足度", "基準に対する割合"),
     ("trend", "時間と食費の関係", "何分あれば安くなるか"),
 ])
 
+# データの出典と仮定値（全ページ共通の文章。src/sources.py）
 with st.expander("出典と仮定値"):
     st.markdown(sources_markdown())

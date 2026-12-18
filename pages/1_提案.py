@@ -15,6 +15,7 @@ from src.sources import ESTIMATED_EATOUT_NOTE, sources_markdown  # noqa: E402
 from src.data_loader import load_meals, load_recipes, load_snacks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+# 栄養の列名 → 画面に出す単位
 UNIT = {"kcal": "kcal", "protein_g": "g", "fat_g": "g", "carb_g": "g", "fiber_g": "g", "salt_g": "g",
         "calcium_mg": "mg", "iron_mg": "mg", "vitamin_c_mg": "mg"}
 STATUS_COLOR = {"充足": "#1baf7a", "不足": "#eb6834", "超過": "#e34948"}
@@ -24,6 +25,7 @@ ui.larger_text()
 SUBTITLE = "トップで確定した条件から、費用が最小の1日の食事を提案します。"
 
 cond = st.session_state.get("conditions")
+# トップで条件を確定していなければ、ここで止める
 if not cond:
     # 例外対応：条件を入力せずにこのページを開いた場合
     ui.page_header("一日の提案", SUBTITLE)
@@ -35,6 +37,7 @@ kcal_target = config.KCAL_TABLE[cond["sex"]][cond["activity"]]
 target = opt.build_nutrition_target(kcal_target, config.ENERGY_RATIO, config.KCAL_PER_G, config.KCAL_TOL)
 SEX_JA = {"male": "男性", "female": "女性"}
 ACT_JA = {"low": "低い", "normal": "ふつう", "high": "高い"}
+# 上のバナー：今回の条件（性別・活動量・目標エネルギー・予算・準備時間）
 ui.hero_stats("一日の提案", SUBTITLE, [
     ("あなた", f"{SEX_JA[cond['sex']]}・活動量{ACT_JA[cond['activity']]}", False),
     ("目標エネルギー", f"{kcal_target:,} kcal", True),
@@ -75,6 +78,7 @@ st.caption("食事の条件：" + "／".join(_opts))
 # ---------- 候補（自作レシピ・好き度）の読み込み ----------
 # 現在のログイン状態を使用する（好みページでログインした場合にも対応）
 user = st.session_state.get("user")
+# 候補に含める自作レシピ（自分の分・公開分）と、好き度・直近の献立の記録を読み込む
 recipe_rows = db.load_candidate_recipes(user, cond.get("use_own", False), cond.get("use_public", False)) \
     if (cond.get("use_own") or cond.get("use_public")) else []
 likes = db.get_likes(user) if (user and cond.get("lam", 0) > 0) else {}
@@ -94,12 +98,14 @@ cache_key = json.dumps({
 }, sort_keys=True, default=str)
 
 cached = st.session_state.get("proposal")
+# 同じ条件ならキャッシュした結果を使い、違えば最適化を計算し直す
 if cached and cached["key"] == cache_key:
     res = cached["res"]
 else:
     bar = st.progress(0.0, text="計算を始めます… 0%")
 
     def _on_progress(frac: float) -> None:
+        """最適化の進み具合（0〜1）を進捗バーに出す。"""
         bar.progress(frac, text=f"最適な組み合わせを探しています… {int(frac * 100)}%")
 
     meals = load_meals()
@@ -181,6 +187,7 @@ if avoid_recent:
         st.caption(f"直近{config.RECENT_DAYS}日に選んだ料理を候補から外しました：" + "、".join(sorted(set(recent.values()))))
     else:
         st.caption(f"直近{config.RECENT_DAYS}日に記録した献立はありません。案の下の「この案にする」で記録できます。")
+# 自作レシピ・好み・直近の除外について、反映できたかどうかを示す
 if (cond.get("use_own") or cond.get("use_public")) and not recipe_rows:
     st.info("自作レシピを候補に含める設定ですが、読み込めたレシピはありませんでした。")
 if cond.get("lam", 0) > 0:
@@ -255,6 +262,7 @@ def show_reason(reason: dict) -> None:
 
 # ---------- 解あり：案の表示 ----------
 def nutrient_name(key: str) -> str:
+    """栄養の列名を、画面に出す名前と単位にする（例："protein_g" → "たんぱく質（g）"）。"""
     return f"{ur.LABELS.get(key, key)}（{UNIT.get(key, '')}）"
 
 
@@ -310,6 +318,7 @@ def est_label(r: pd.Series) -> str:
 
 
 def ui_slot(slot: str) -> str:
+    """枠の名前（morning / lunch / dinner / snack）を画面の表記（朝・昼・夜・補食）にする。"""
     return "補食" if slot == "snack" else ur.SLOT_LABELS.get(slot, slot)
 
 
@@ -408,6 +417,11 @@ def show_why(plan: dict, n: int) -> None:
 
 
 def show_plan(plan: dict, n: int, compare: bool = True) -> None:
+    """1案ぶんを表示する：理由・合計・献立カード・記録ボタン・外食との比較・材料・栄養の充足度。
+
+    入力: plan（optimize_topn の plans の1つ）、n（何番目の案か。ボタンの key に使う）、
+          compare（False なら理由と外食との比較を出さない。「条件に最も近い候補」の表示に使う）。
+    """
     # 補食を足した案は、夜の行から補食を分けて表示する（合計は同じ。2026-12-18 追加）
     sel = opt.split_snack(plan["selected"])
     totals = plan["totals"]
@@ -523,6 +537,7 @@ def show_plan(plan: dict, n: int, compare: bool = True) -> None:
         st.caption("補助の栄養は食事摂取基準（2025年版・18〜29歳）で判定します（女性の鉄は判定しません）。自作レシピに未入力の項目があると「データなし」です。")
 
 
+# 解なし：理由と直し方のボタン（show_reason）、条件を1つ広げたときの参考の案を出して止める
 if not res["feasible"]:
     # 解なしのときは、前回の提案を好み登録ページに残さない（北村さんの変更を、高居さんの新しい解なしの処理へ移した）
     st.session_state.pop("proposed_meals", None)
@@ -578,16 +593,19 @@ def tab_label(n: int, p: dict) -> str:
 
 
 tabs = st.tabs([tab_label(n, p) for n, p in enumerate(plans)])
+# 案ごとにタブを分けて表示する
 for n_tab, (tab, plan) in enumerate(zip(tabs, plans)):
     with tab:
         show_plan(plan, n_tab)
 st.caption("似た案（3食のうち2食以上が同じもの）は省いて並べています。")
 
+# データの出典と仮定値
 with st.expander("出典と仮定値"):
     st.markdown(sources_markdown())
 
 # 好み登録ページ用に、今回提案された食事（recipe_id 単位）を保存する
 seen, proposed = set(), []
+# 提案に出た料理を重複なく集める（好み登録ページの「料理別」に出す）
 for plan in plans:
     for _, r in plan["selected"].iterrows():
         # 「朝食なし」は料理ではないので、好き度の登録対象から外す
@@ -601,11 +619,13 @@ st.session_state["proposed_meals_user"] = user
 # ---------- 画面遷移 ----------
 # 2026-12-18：2つのボタンの位置がばらばらだったため、同じ幅で横に並べる
 b1, b2 = st.columns(2, gap="small")
+# 好み登録ページへ移る（ファイル名に「好み」を含むページを探す）
 if b1.button("好き度を登録する", icon=":material/favorite:", width="stretch"):
     like_pages = sorted((ROOT / "pages").glob("*好み*.py"))
     if like_pages:
         st.switch_page(f"pages/{like_pages[0].name}")
     else:
         st.info("好き度の登録ページは、まだ作成されていません。")
+# トップに戻って条件を変える
 if b2.button("条件を変更する", icon=":material/tune:", width="stretch"):
     st.switch_page("home.py")

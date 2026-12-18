@@ -13,6 +13,7 @@ ui.page_header("好き度の登録", "料理やジャンル、店舗を評価し
 
 # ---------- このページ内でログイン ----------
 user = st.session_state.get("user")
+# データベースに接続できなければ、好き度は保存できないので止める
 if not db.is_available():
     st.warning("データベースに接続できないため、ログイン・好き度の登録はできません。")
     st.page_link("home.py", label="トップへ")
@@ -35,17 +36,20 @@ if proposal_user is not None and proposal_user != user:
 elif proposal_user is None:
     proposed = [r for r in proposed if not r.get("owner") or r["owner"] == user]
 
+# 料理ごとの費用（倍率1.0の行）。料理カードの補足に出す
 cost_by_id = (
     meals[meals["portion"] == 1.0].drop_duplicates("recipe_id").set_index("recipe_id")["cost_yen"]
 )
 
 CACHE = f"likes_cache_{user}"
+# 保存済みの好き度はページを開いたときに1回だけ読み、以降は session_state の値を使う
 if CACHE not in st.session_state:
     st.session_state[CACHE] = db.get_likes(user)
 saved: dict[str, int] = st.session_state[CACHE]
 
 
 def _star_key(item_id: str) -> str:
+    """星の入力欄の key（ユーザーごと・料理ごとに別にする）。"""
     return f"like_{user}_{item_id}"
 
 
@@ -71,6 +75,11 @@ def on_star(item_id: str) -> None:
 
 
 def show_rating(item_id: str, name: str, kind: str, detail: str) -> None:
+    """1件ぶんの評価カード（名前・区分・星）を表示する。星を押すと on_star で保存される。
+
+    入力: item_id（料理の recipe_id、またはジャンル・店舗のキー "@genre:…" / "@store:…"）、
+          name（表示名）、kind（区分）、detail（費用や対象料理数などの補足）。
+    """
     score = saved.get(item_id)
     key = _star_key(item_id)
     with st.container(border=True):
@@ -86,6 +95,7 @@ def show_rating(item_id: str, name: str, kind: str, detail: str) -> None:
 
 
 def show_groups(kind: str, label: str) -> None:
+    """ジャンル別・店舗別の評価カードを2列で並べる。kind は "genre" か "store"、label は表示名。"""
     options = preferences.group_options(meals, kind)
     if not options:
         st.info(f"評価できる{label}がありません。")
@@ -102,6 +112,7 @@ def show_groups(kind: str, label: str) -> None:
 # ---------- 評価方法を切り替える ----------
 tab_meal, tab_genre, tab_store = st.tabs(["料理別", "ジャンル別", "店舗別"])
 
+# 料理別：提案に出た料理を評価する（絞り込み：すべて／未評価／評価済み）
 with tab_meal:
     if not proposed:
         st.info("評価する料理がありません。料理別の評価は提案を出してから登録できます。")
@@ -136,12 +147,15 @@ with tab_meal:
                 with col:
                     show_rating(rid, meal["name"], str(meal["type"]), cost + who)
 
+# ジャンル別：提案に出ていない料理にも効く評価
 with tab_genre:
     show_groups("genre", "ジャンル")
 
+# 店舗別：外食のチェーンごとの評価
 with tab_store:
     show_groups("store", "店舗")
 
+# 星の意味と、好き度の使われ方の説明
 st.caption("★1：好まない　★2：あまり好きではない　★3：普通　★4：好き　★5：とても好き。"
            "星を押すと保存されます。星を押し直せば変更できます。")
 st.caption("料理別の評価を優先します。料理別が未評価なら、登録済みのジャンル・店舗の評価を利用します。"
@@ -150,12 +164,14 @@ st.caption("料理別の評価を優先します。料理別が未評価なら�
 
 # 2026-12-18：以前は好みを反映していても常に出ていたため、反映していないときだけ案内する
 _lam = (st.session_state.get("conditions") or {}).get("lam", 0)
+# 好みが提案に反映されているかどうかで、案内を変える
 if _lam > 0:
     st.caption(f"いまの提案には好みが反映されています（{config.LIKE_LEVEL_NAME.get(_lam, _lam)}）。"
                "評価を変えたら、提案ページを開き直すと反映されます。")
 else:
     st.info("評価を提案に反映するには、トップの「詳細設定」で「好みの反映」を「少し好みを反映」か「好みを重視」にして、"
             "条件を確定してください。", icon=":material/info:")
+# ページ間の移動
 with st.container(horizontal=True, gap="medium"):
     st.page_link("pages/1_提案.py", label="提案ページへ戻る", icon=":material/arrow_back:")
     st.page_link("home.py", label="トップへ", icon=":material/home:")

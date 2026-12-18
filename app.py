@@ -16,6 +16,7 @@ import streamlit as st
 
 st.set_page_config(page_title="学生の食事判断支援アプリ", page_icon="🍚", layout="wide")
 
+# ページの一覧（表示名・アイコン）。default=True のページ（ホーム）が最初に開く
 pg = st.navigation([
     st.Page("home.py", title="ホーム", icon=":material/home:", default=True),
     st.Page("pages/1_提案.py", title="提案", icon=":material/restaurant:"),

@@ -110,6 +110,7 @@ def yen_per_gram(prices, month):
     p = prices[prices["month"] == month].copy()
 
     def grams(row):
+        """prices.csv の1行の単位（"5kg"・"10個" など）を、グラム数にする。単位が空欄なら config の仮の値を使う。"""
         m = re.fullmatch(r"(\d+(?:\.\d+)?)(kg|g|個|mL)", str(row["unit"]))
         if not m:                                                       # 単位が空欄・未知
             return float(config.UNIT_G_ASSUMED.get(row["item_id"], "nan"))
@@ -203,6 +204,7 @@ def build_meals(month=None):
     return meals
 
 
+# python build_meals.py で実行したとき：meals.csv を作り直して保存する
 if __name__ == "__main__":
     meals = build_meals()
     assert meals["meal_id"].is_unique, "meal_id が重複している"

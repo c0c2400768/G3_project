@@ -32,17 +32,20 @@ STORES = (
     ("hidakaya", "日高屋"),
 )
 
+# 自炊レシピの recipe_id → ジャンル
 GENRE_BY_ID = {
     rid: slug for slug, _, ids in GENRES for rid in ids.split()
 }
 
 
 def genre_key(recipe_id: str) -> str | None:
+    """料理の recipe_id から、ジャンルの好き度のキー（"@genre:…"）を返す。ジャンルがなければ None。"""
     slug = GENRE_BY_ID.get(str(recipe_id))
     return f"@genre:{slug}" if slug else None
 
 
 def store_key(name: str, meal_type: str) -> str | None:
+    """外食の料理名から、店舗の好き度のキー（"@store:…"）を返す。外食でない・店舗が分からなければ None。"""
     if meal_type != "外食":
         return None
     for slug, label in STORES:

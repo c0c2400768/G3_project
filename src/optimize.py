@@ -456,6 +456,7 @@ def optimize_topn(meals_df, budget_yen, max_prep_min, nutrition_target, aux_nutr
     slot_counts = {s: int(len(cand[s])) for s in SLOTS}
 
     def _infeasible():
+        """解なしのときの戻り値を作る（理由は optimize で調べる）。"""
         # 解なしの理由は optimize に任せる（進捗は出さない。解なしのときだけ呼ぶ）
         r = optimize(df, budget_yen, max_prep_min, nutrition_target, aux_nutrients)
         return {"feasible": False, "plans": [], "slot_counts": slot_counts, "reason": r["reason"]}

@@ -14,6 +14,7 @@ import pandas as pd
 import config
 from build_meals import AUX, CORE, DATA, build_cooking_meals, load_food_table
 
+# python build_snacks.py で実行したとき：snack_recipes.csv から snacks.csv を作る
 if __name__ == "__main__":
     rec = pd.read_csv(DATA / "snack_recipes.csv", keep_default_na=False, dtype={"exclude_slots": str, "note": str})
     rec["is_assumed"] = rec["is_assumed"].astype(str).str.lower().eq("true")

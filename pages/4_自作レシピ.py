@@ -8,6 +8,7 @@ from src import auth, db, gemini, ui, user_recipes as ur  # noqa: E402
 ui.apply_theme()
 ui.page_header("自作レシピ", "自分のレシピを登録して、提案の候補に加えられます。")
 
+# データベースに接続できなければ、自作レシピは保存できないので止める
 if not db.is_available():
     st.warning("データベースに接続できないため、自作レシピは使えません。")
     st.page_link("home.py", label="トップへ")
@@ -31,17 +32,21 @@ if pending:
 # ---------- 登録フォーム ----------
 st.subheader("レシピを登録する（1食分）")
 st.caption("栄養は自分で調べた値を入力するか、AIで概算できます。")
+# AI概算の注意（入力が Gemini に送られること）と、使えるかどうか
 if gemini.is_available():
     st.caption("⚠ AI概算では、入力した料理名と材料・量が Google の Gemini API（無料枠）に送られ、"
                "製品改善に使われる可能性があります。個人情報は入れないでください。")
 else:
     st.caption("AI概算は現在使えません。栄養は手入力してください。")
 _diag = gemini.last_log_text()
+# 直前の AI概算の結果（成功・失敗の理由）
 if _diag:
     st.caption(f"直前のAI概算：{_diag}")
+# 登録した直後の再実行で、完了のメッセージを出す
 if st.session_state.pop("recipe_registered", False):
     st.success("登録しました。")
 
+# 登録フォーム（料理名・材料・費用・準備時間・時間帯・栄養・公開するか）
 with st.form("add_recipe"):
     # 2026-12-18：必須の欄が分かるよう、見出しに「＊」を付けた（＊は必須）
     st.caption("＊は必須です。")
@@ -87,6 +92,7 @@ if estimate_clicked:
     bar = st.progress(0.0, text="AIに送信しています… 0%")
 
     def _on_progress(frac: float) -> None:
+        """AI概算の進み具合（0〜1。目安）を進捗バーに出す。"""
         bar.progress(frac, text=f"AIが概算しています… 約{int(frac * 100)}%（目安）")
 
     result, msg = gemini.estimate_nutrition(name, description, on_progress=_on_progress)
@@ -136,6 +142,7 @@ if submitted:
 # ---------- 一覧・操作 ----------
 st.subheader("登録済みのレシピ")
 mine = db.list_my_recipes(user)
+# 登録済みのレシピの一覧と、公開の切り替え・削除
 if mine is None:
     st.error("レシピ一覧を取得できませんでした。しばらくしてからやり直してください。")
     st.stop()
@@ -187,5 +194,6 @@ def confirm_delete(recipe_id, recipe_name: str) -> None:
             st.error("削除できませんでした。")
 
 
+# 削除は確認のダイアログを出し、「削除する」を押すまで消さない
 if c2.button("このレシピを削除", icon=":material/delete:"):
     confirm_delete(chosen, target["name"])

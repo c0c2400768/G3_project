@@ -19,6 +19,7 @@ from src.optimize import apply_cooking_overhead, assign_slots, optimize  # noqa:
 ui.apply_theme()
 ui.page_header("条件別の分析", f"準備時間や{config.LOSS_LABEL}を変え、外食のみの場合と費用・組み合わせを比較します。")
 
+# 栄養の列名 → (画面の名前, 単位)
 LABELS = {
     "kcal": ("エネルギー", "kcal"),
     "protein_g": ("たんぱく質", "g"),
@@ -57,6 +58,7 @@ def load_analysis_functions():
     original = ns["eatout_baseline"]
 
     def reference(meals_slot, budget_yen, nutrition_target, aux_nutrients=(), max_prep_min=float("inf")):
+        """比較用の外食のみ：予算の制限だけを外して eatout_baseline を呼ぶ（王さんの方針。準備時間と栄養の条件は守る）。"""
         return original(meals_slot, float("inf"), nutrition_target, aux_nutrients, max_prep_min)
 
     ns["eatout_baseline"] = reference
@@ -65,6 +67,7 @@ def load_analysis_functions():
 
 @st.cache_resource
 def analysis_functions():
+    """感度分析の関数（sensitivity.ipynb から読み込んだもの）を、アプリの起動中は使い回す。"""
     return load_analysis_functions()
 
 
@@ -114,6 +117,7 @@ with st.container(border=True, key="analysis_card"):
     submitted = st.button("確認して分析する", type="primary", width="stretch", key="confirm",
                           icon=":material/analytics:")
 
+# いま画面に入力されている条件（「確認して分析する」を押すまで、結果には反映しない）
 current_params = {
     "budget": int(budget_input), "prep": int(prep_input), "loss": float(loss_input),
     "utility": int(utility_input), "shop": int(shop_input),
@@ -134,6 +138,7 @@ loss = float(saved_params["loss"])
 # 古い分析条件（光熱費・買い物時間のキーがない）でも動くよう、なければ基準値を使う
 utility = int(saved_params.get("utility", config.UTILITY_YEN_PER_MEAL))
 shop = int(saved_params.get("shop", config.SHOP_MIN_PER_MEAL))
+# 結果の計算に使った条件を示す
 st.caption(f"表示中の分析条件：予算 {budget:,} 円／日 · 準備時間 {prep} 分／日 · {config.LOSS_LABEL} {loss:.0%}"
            f" · 自炊の光熱費 {utility} 円／食 · 買い物時間 {shop} 分／食")
 
@@ -186,12 +191,14 @@ except Exception as exc:
     st.stop()
 
 st.subheader("この条件での比較")
+# 外食のみの最低費用（予算を超える場合は参考額であることを示す）
 if baseline["feasible"]:
     cost = baseline["total_cost"]
     if cost > budget:
         st.info(f"外食のみの最低費用は1日{cost:,.0f}円です。予算を{cost-budget:,.0f}円超えるため、比較用の参考額として表示します。")
     else:
         st.caption(f"外食のみの最低費用は1日{cost:,.0f}円です。")
+# この条件での最適な組み合わせ（費用・準備時間・栄養・外食との差）
 if best["feasible"]:
     # 2026-12-18：st.metric の変化量欄は矢印付きで「目標に届かないのに上向きの緑矢印」に見えたため、ui.stat_cards にした
     _kcal = best["totals"].get("kcal", float("nan"))
@@ -438,6 +445,7 @@ try:
 except Exception as exc:
     st.warning(f"条件別の比較表を表示できませんでした: {exc}")
 
+# 分析の前提（比べ方・仮定値）
 with st.expander("分析の前提とデータ"):
     st.markdown(
         "- 最適化は朝・昼・夜の各1食を選び、予算・準備時間・栄養条件を満たす中で費用を最小化します。\n"
@@ -448,5 +456,6 @@ with st.expander("分析の前提とデータ"):
         f"- {config.LOSS_LABEL}（{config.LOSS_HELP}）、準備時間の刻み、栄養許容幅には仮定値が含まれます。\n"
         "- 外食30件の栄養は推定値です（サイゼリヤ・丸亀製麺・日高屋・マクドナルドのセット）。"
     )
+# データの出典と仮定値
 with st.expander("出典と仮定値"):
     st.markdown(sources_markdown())

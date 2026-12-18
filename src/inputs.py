@@ -18,6 +18,7 @@ from src import ui
 
 
 def _clamp(v, lo: int, hi: int) -> int:
+    """値を lo〜hi の範囲に収めて、整数にする。"""
     return max(lo, min(hi, int(round(v))))
 
 
@@ -61,6 +62,7 @@ def stepper(key: str, label: str, icon: str, lo: int, hi: int, step: int,
                     f'{{ content: "{html.escape(unit)}"; }}</style>', unsafe_allow_html=True)
 
     def _btn(d: int) -> None:
+        """増減ボタンを1つ置く。d は増やす量（マイナスなら減らす）。"""
         kind = "dec" if d < 0 else "inc"
         st.button(f"{d:+,}".replace("-", "−"), key=f"{kind}_{key}_{abs(d)}", on_click=_adjust,
                   args=(key, d, lo, hi, step), width="stretch")

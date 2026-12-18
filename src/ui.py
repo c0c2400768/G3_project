@@ -54,6 +54,7 @@ _ICONS = {
 
 
 def _mask_uri(inner: str) -> str:
+    """アイコンの線画（SVG の中身）を、CSS のマスクに使える data URI にする。"""
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" '
            'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + inner + "</svg>")
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
@@ -370,6 +371,7 @@ def _image_css() -> str:
 
 
 def _theme_css() -> str:
+    """共通の CSS を組み立てる（アイコンの定義とアクセント色を埋め込み、バナーの写真を足す）。"""
     rules = "\n".join(f'.ui-i-{name} {{ --m: url("{_mask_uri(inner)}"); }}' for name, inner in _ICONS.items())
     return (_CSS.replace("__ICON_RULES__", rules)
             .replace("__ACCENT__", ACCENT) + _image_css())
@@ -418,6 +420,7 @@ def section(title: str, icon: str) -> None:
 def hero_stats(title: str, subtitle: str, stats: list[tuple], note: str | None = None) -> None:
     """数字つきバナー。stats は (ラベル, 値, 強調するか[, アイコン名]) のリスト。"""
     def _chip(item) -> str:
+        """バナーの数字カード1枚ぶんの HTML を作る（アイコン名があればアイコン付き）。"""
         l, v, hi, *rest = item
         text = (f'<div><div class="ui-stat-l">{html.escape(l)}</div>'
                 f'<div class="ui-stat-v{" ui-stat-hi" if hi else ""}">{html.escape(v)}</div></div>')
@@ -543,6 +546,7 @@ _CHIP_CLASS = {"自炊": "ui-chip-cook", "外食": "ui-chip-out", "補食": "ui-
 def meal_cards(meals: list[dict]) -> None:
     """朝・昼・夜の献立カード。meals は slot, type, name, cost, prep, kcal（任意で est＝推定バッジの文字）を持つ dict のリスト。"""
     def _card(m: dict) -> str:
+        """献立カード1枚ぶんの HTML を作る（朝食なしは薄い点線の枠）。"""
         if m.get("skip"):  # 朝食なし（料理ではない）：費用・時間・kcal の 0 は出さない
             return (f'<div class="ui-meal ui-meal-skip"><div class="ui-meal-top"><span class="ui-meal-slot">'
                     f'{html.escape(m["slot"])}</span></div><div class="ui-meal-name">食べない（朝食なし）</div></div>')
@@ -611,6 +615,7 @@ LIKE_LABELS = {1: "好まない", 2: "あまり好きではない", 3: "普通",
 
 
 def likes_css() -> None:
+    """好み登録ページ専用の CSS を入れる。好み登録ページで1回だけ呼ぶ。"""
     st.markdown(_LIKES_CSS.replace("__ACCENT__", ACCENT), unsafe_allow_html=True)
 
 
