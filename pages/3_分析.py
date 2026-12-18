@@ -53,6 +53,13 @@ def load_analysis_functions():
             )
         ):
             exec(compile(src, str(path), "exec"), ns)
+    # 比較用の外食だけ予算制限を外す。提案・曲線の本体には入力予算を適用する。
+    original = ns["eatout_baseline"]
+
+    def reference(meals_slot, budget_yen, nutrition_target, aux_nutrients=(), max_prep_min=float("inf")):
+        return original(meals_slot, float("inf"), nutrition_target, aux_nutrients, max_prep_min)
+
+    ns["eatout_baseline"] = reference
     return ns
 
 
@@ -152,9 +159,10 @@ try:
               yen_per_kcal=config.SHORTFALL_YEN_PER_KCAL, kcal_per_unit=config.SHORTFALL_KCAL_PER_UNIT)
     eo_relaxed = None  # 目安で組んだ外食のみ（準備時間の上限あり）。基準を満たせる場合は None のまま
     if best["feasible"] and not baseline["feasible"]:
+        # 王さんの方針（比較用の外食のみは予算を外す）に合わせ、ここでも予算は外す（float("inf")）
         eo_relaxed = opt.eatout_comparison(
             lambda tol: assign_slots(eatout_meals, energy, config.SLOT_RATIO, tol),
-            int(budget), int(prep), nutrition, config.AUX_NUTRIENTS, **fb)
+            float("inf"), int(prep), nutrition, config.AUX_NUTRIENTS, **fb)
         if eo_relaxed is not None:
             per_day = eo_relaxed["cost"] - best["total_cost"]
             savings = {"feasible": True, "eatout_cost": eo_relaxed["cost"], "best_cost": best["total_cost"],
@@ -164,6 +172,12 @@ except Exception as exc:
     st.stop()
 
 st.subheader("この条件での比較")
+if baseline["feasible"]:
+    cost = baseline["total_cost"]
+    if cost > budget:
+        st.info(f"外食のみの最低費用は1日{cost:,.0f}円です。予算を{cost-budget:,.0f}円超えるため、比較用の参考額として表示します。")
+    else:
+        st.caption(f"外食のみの最低費用は1日{cost:,.0f}円です。")
 if best["feasible"]:
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("最小コスト", f"{best['total_cost']:,.0f} 円")
@@ -172,13 +186,14 @@ if best["feasible"]:
     m4.metric("外食のみとの差", f"{savings['per_day']:,.0f} 円/日" if savings["feasible"] else "比較できません",
               f"1か月 約{savings['per_month']:,.0f}円" if savings["feasible"] else None)
     if eo_relaxed is not None:
+        # 予算を外しても外食だけでは栄養の基準を満たせないとき（王さんの「予算を外した外食のみ」でも解なし）
         st.info(
-            f"この予算・準備時間では、外食だけでは栄養の基準を満たせません。差額は、栄養を目安にして組んだ外食のみ"
+            f"この準備時間では、予算を外しても外食だけでは栄養の基準を満たせません。差額は、栄養を目安にして組んだ外食のみ"
             f"（{eo_relaxed['cost']:,.0f}円、{eo_relaxed['kcal']:,.0f} kcal＝目標の{eo_relaxed['kcal'] / energy:.0%}）と比べた値です。"
             "自炊を組み合わせた案は、栄養の基準を満たしたうえでこの費用です。",
             icon=":material/info:")
     elif not baseline["feasible"]:
-        st.info("予算または準備時間が足りず、外食のみでは1日分を組めないため、節約額は比較できません。")
+        st.info("予算を外しても、準備時間・栄養の条件を満たす外食のみの組み合わせがないため、節約額は比較できません。")
     selected = best["selected"].copy()
     selected["cost_yen"] = selected["cost_yen"].round(0).astype(int)
     selected["prep_min"] = selected["prep_min"].round(0).astype(int)
@@ -290,7 +305,7 @@ try:
     if curve["eatout_cost"].isna().all():
         eatout_line_relaxed = opt.eatout_comparison(
             lambda tol: assign_slots(eatout_meals, energy, config.SLOT_RATIO, tol),
-            int(budget), 10 ** 6, nutrition, config.AUX_NUTRIENTS, **fb)
+            float("inf"), 10 ** 6, nutrition, config.AUX_NUTRIENTS, **fb)  # 予算・準備時間とも制限なし
         if eatout_line_relaxed is not None:
             curve["eatout_cost"] = eatout_line_relaxed["cost"]
     switches = funcs["switch_points"](curve)
@@ -302,17 +317,33 @@ try:
     break_even_fig.update_xaxes(showgrid=True, gridcolor="#e6e5e1", zeroline=True, zerolinecolor="#b9b7b1")
     break_even_fig.update_yaxes(showgrid=True, gridcolor="#e6e5e1", zeroline=True, zerolinecolor="#b9b7b1")
     st.plotly_chart(break_even_fig, width="stretch")
+    ref = curve["eatout_cost"].iloc[0]
+    if pd.notna(ref) and ref > budget:
+        st.caption(f"破線は準備時間の制限なしでの外食最低額 {ref:,.0f}円／日（予算を{ref-budget:,.0f}円超過）です。")
     a, b = st.columns(2)
     first = switches["first_feasible_prep"]
     cross = switches["crossover_prep"]
     a.metric("初めて条件を満たす準備時間", f"{first} 分" if first is not None else "範囲内に解なし")
-    b.metric("外食のみより安くなる上限", f"{cross} 分" if cross is not None else "範囲内では該当なし")
+    b.metric("外食より安くなる最初の準備時間枠", f"{cross} 分" if cross is not None else "範囲内では該当なし")
     if eatout_line_relaxed is not None:
         st.caption(f"外食だけでは栄養の基準を満たせないため、破線は栄養を目安にして組んだ外食のみ"
                    f"（{eatout_line_relaxed['kcal']:,.0f} kcal＝目標の{eatout_line_relaxed['kcal'] / energy:.0%}）の費用です。")
-    # 2026-12-18 追加：グラフの読み方を、利用者が次に何をすればよいかの形で示す（評価「損益分岐から何をすればよいか分からない」）
-    for line in breakeven_advice(curve, cross, prep, eatout_relaxed=eatout_line_relaxed is not None):
-        st.markdown("- " + line)
+    # 行動提案（王さん）。破線が「栄養は目安」の外食のときは、栄養が不足する外食との比較であることを添える
+    eo_word = "栄養が不足する外食のみ" if eatout_line_relaxed is not None else "外食のみ"
+    if cross is not None:
+        row = curve.loc[curve["max_prep_min"] == cross].iloc[0]
+        st.success(f"1日{cross}分の準備時間を確保して、自炊を取り入れてみましょう。"
+                   f"食費は1日約{row['total_cost']:,.0f}円で、{eo_word}より約{ref-row['total_cost']:,.0f}円節約できます。")
+    elif first is None:
+        st.info("この範囲では条件を満たせません。1日の予算を増やして再計算してみましょう。")
+    elif pd.isna(ref):
+        st.info(f"栄養条件を満たす外食のみの案がありません。まずは準備時間を1日{first}分に設定して、予算内の献立を確認しましょう。")
+    else:
+        st.info(f"この範囲では自炊を取り入れても外食より安くなりません。準備時間を優先するなら1日{first}分の枠で献立を確認しましょう。")
+    # 2026-12-18（岩間）：さらに詳しい読み方（最も安くなる時間・今の条件からあと何分か）は、折りたたんで表示する
+    with st.expander("グラフの詳しい読み方"):
+        for line in breakeven_advice(curve, cross, prep, eatout_relaxed=eatout_line_relaxed is not None):
+            st.markdown("- " + line)
 except Exception as exc:
     st.warning(f"損益分岐の計算を表示できませんでした: {exc}")
 
