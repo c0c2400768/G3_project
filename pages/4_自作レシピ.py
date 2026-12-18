@@ -3,20 +3,18 @@ import streamlit as st
 
 st.set_page_config(page_title="自作レシピ", page_icon="🍳", layout="wide")
 
-from src import db, gemini, ui, user_recipes as ur  # noqa: E402
+from src import auth, db, gemini, ui, user_recipes as ur  # noqa: E402
 
 ui.apply_theme()
 ui.page_header("自作レシピ", "自分のレシピを登録して、提案の候補に加えられます。")
 
-user = st.session_state.get("user")
-if not user:
-    st.warning("自作レシピの登録はログインが必要です。トップでログインしてください。")
-    st.page_link("app.py", label="トップへ")
-    st.stop()
 if not db.is_available():
     st.warning("データベースに接続できないため、自作レシピは使えません。")
-    st.page_link("app.py", label="トップへ")
+    st.page_link("home.py", label="トップへ")
     st.stop()
+# 2026-12-18 変更：未ログインなら、トップに戻らずこのページでログイン・新規登録できるようにした
+# （第11回ユーザー評価「ログインが必要なページに『トップへ』しかない」への対応）
+user = auth.require_login("recipe", "自作レシピの登録")
 
 st.caption(f"ログイン中：{user}")
 

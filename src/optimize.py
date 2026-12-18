@@ -513,3 +513,85 @@ def optimize_topn(meals_df, budget_yen, max_prep_min, nutrition_target, aux_nutr
             if len(plans) == n:
                 break
     return {"feasible": True, "plans": plans, "slot_counts": slot_counts, "reason": None}
+
+
+# ---------- 解なしのときの自動の切り替え（2026-12-18 追加。第11回ユーザー評価への対応） ----------
+# 評価で出た指摘：「予算が低いと案が出ない」「カロリーが届かなくても安い案を見たい」
+# 「条件を満たさないときは一番近い組み合わせを出してほしい」「初期条件で外食との比較が出ない」。
+# 対応：まず栄養の基準を条件にして探し、解がなければ「栄養は目安」（ソフト制約）で探し直す。
+# 予算と準備時間の上限は、どちらの探し方でも必ず守る（緩めるのは栄養だけ）。
+
+def relaxed_target(nutrition_target, yen_per_kcal, kcal_per_unit):
+    """「栄養は目安」で探すときの (最適化に渡す栄養の条件, shortfall) を返す。
+
+    入力
+      nutrition_target: build_nutrition_target の戻り値 {栄養: (下限, 上限)}。
+      yen_per_kcal: 不足1kcalあたりの円（config.SHORTFALL_YEN_PER_KCAL）。
+      kcal_per_unit: 換算する栄養と1単位あたりのkcal（config.SHORTFALL_KCAL_PER_UNIT。例 {"kcal": 1, "protein_g": 4}）。
+    戻り値
+      opt_target: 範囲をすべて (None, None)＝制限なしにした条件（列名は残すので合計は計算できる）。
+      shortfall: optimize_topn の shortfall 引数 {栄養: (下限, 1単位あたりの円)}。
+    """
+    opt_target = {k: (None, None) for k in nutrition_target}
+    shortfall = {k: (nutrition_target[k][0], yen_per_kcal * u)
+                 for k, u in kcal_per_unit.items()
+                 if k in nutrition_target and nutrition_target[k][0] is not None}
+    return opt_target, shortfall
+
+
+def optimize_with_fallback(make_slots, budget_yen, max_prep_min, nutrition_target, aux_nutrients=(), *,
+                           strict_tol, relaxed_tol, yen_per_kcal, kcal_per_unit,
+                           force_relaxed=False, **topn_kwargs):
+    """栄養の基準を満たす案を探し、なければ「栄養は目安」で探し直す。
+
+    入力
+      make_slots: 枠の kcal の幅（slot_tol）を受け取り、朝・昼・夜の印を付けた表を返す関数。
+                  例 lambda tol: opt.assign_slots(meals, kcal_target, ratio, tol)
+                  （朝食なしなら、その中で add_skip_breakfast まで行う）。
+      strict_tol / relaxed_tol: 通常と「目安」のときの枠の幅（config.SLOT_TOL / config.SLOT_TOL_RELAXED）。
+      yen_per_kcal, kcal_per_unit: relaxed_target と同じ。
+      force_relaxed: True なら最初から「目安」で探す（トップで「栄養は目安にする」をオンにしたとき）。
+      topn_kwargs: optimize_topn にそのまま渡す（likes, lam, n, on_progress など）。shortfall は渡さない。
+    戻り値
+      optimize_topn の戻り値に、次の2つを足した dict。
+        relaxed: 「目安」で探した結果なら True。
+        strict_reason: 栄養を条件にして解がなかったときの理由（optimize と同じ dict）。
+                       最初から「目安」のとき、または栄養を条件にして解があったときは None。
+      「目安」でも解がない（予算か準備時間が足りない）ときは feasible=False で、reason にその理由が入る。
+    """
+    strict_reason = None
+    if not force_relaxed:
+        res = optimize_topn(make_slots(strict_tol), budget_yen, max_prep_min, nutrition_target,
+                            aux_nutrients, **topn_kwargs)
+        if res["feasible"]:
+            res.update(relaxed=False, strict_reason=None)
+            return res
+        strict_reason = res["reason"]
+    opt_target, shortfall = relaxed_target(nutrition_target, yen_per_kcal, kcal_per_unit)
+    res = optimize_topn(make_slots(relaxed_tol), budget_yen, max_prep_min, opt_target,
+                        aux_nutrients, shortfall=shortfall, **topn_kwargs)
+    res.update(relaxed=True, strict_reason=strict_reason)
+    return res
+
+
+def eatout_comparison(make_slots, budget_yen, max_prep_min, nutrition_target, aux_nutrients=(), *,
+                      strict_tol, relaxed_tol, yen_per_kcal, kcal_per_unit, force_relaxed=False):
+    """「外食のみ」で同じ予算・準備時間の1日を組み、比較用の値を返す。
+
+    make_slots には、外食だけに絞った表から枠の印を付ける関数を渡す（filter_meal_mode(…, "eatout") の後）。
+    栄養の基準を満たす外食のみの組み合わせがなければ、「目安」で組み直した値を返す
+    （初期条件で「比較できません」にならないようにするため）。
+    戻り値
+      None: 予算か準備時間が足りず、外食のみでは「目安」でも1日分を組めない。
+      dict: cost（外食のみの総コスト・円）、relaxed（「目安」で組んだなら True）、
+            shortfall_yen（栄養の不足を円に換算した額。基準を満たしていれば0）、kcal（エネルギーの合計）。
+    """
+    res = optimize_with_fallback(make_slots, budget_yen, max_prep_min, nutrition_target, aux_nutrients,
+                                 strict_tol=strict_tol, relaxed_tol=relaxed_tol, yen_per_kcal=yen_per_kcal,
+                                 kcal_per_unit=kcal_per_unit, force_relaxed=force_relaxed, n=1)
+    if not res["feasible"]:
+        return None
+    plan = res["plans"][0]
+    return {"cost": float(plan["total_cost"]), "relaxed": bool(res["relaxed"]),
+            "shortfall_yen": float(plan.get("shortfall_yen", 0.0)),
+            "kcal": float(plan["totals"].get("kcal", float("nan")))}

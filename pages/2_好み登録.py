@@ -20,11 +20,11 @@ ui.page_header("好き度の登録", "食事を評価して、あなた好みの
 user = st.session_state.get("user")
 if not user:
     st.warning("好き度の登録はログインが必要です。トップでログインしてください。")
-    st.page_link("app.py", label="トップへ")
+    st.page_link("home.py", label="トップへ")
     st.stop()
 if not db.is_available():
     st.warning("データベースに接続できないため、好き度は登録できません。")
-    st.page_link("app.py", label="トップへ")
+    st.page_link("home.py", label="トップへ")
     st.stop()
 
 proposed = st.session_state.get("proposed_meals")
@@ -116,4 +116,4 @@ st.caption("星をつけなかった食事は保存されません（未評価�
            "好き度は、トップの「好みの重視度」を0より大きくしたときに、提案の順位へ反映されます。")
 b1, b2 = st.columns(2)
 b1.page_link("pages/1_提案.py", label="提案ページへ戻る")
-b2.page_link("app.py", label="トップへ")
+b2.page_link("home.py", label="トップへ")

@@ -28,7 +28,7 @@ if not cond:
     # 例外対応：条件を入力せずにこのページを開いた場合
     ui.page_header("一日の提案", SUBTITLE)
     st.warning("条件が入力されていません。トップで条件を入力して確定してください。")
-    st.page_link("app.py", label="トップへ戻る")
+    st.page_link("home.py", label="トップへ戻る")
     st.stop()
 
 kcal_target = config.KCAL_TABLE[cond["sex"]][cond["activity"]]
@@ -232,7 +232,7 @@ def show_ingredients(sel: pd.DataFrame) -> None:
             info = MEAL_INFO.loc[r["meal_id"]] if r["meal_id"] in MEAL_INFO.index else None
             title = f"**{ui_slot(r['slot'])}：{r['name']}**"
             if info is not None:
-                title += (f"　食材費 約{info['base_cost_yen']:,.0f}円（ロス{config.LOSS_RATE:.0%}込み）"
+                title += (f"　食材費 約{info['base_cost_yen']:,.0f}円（{config.LOSS_LABEL}{config.LOSS_RATE:.0%}込み）"
                           f"＋光熱費 {config.UTILITY_YEN_PER_MEAL}円 ＝ {r['cost_yen']:,.0f}円")
             st.markdown(title)
             st.dataframe(
@@ -286,7 +286,7 @@ def show_savings(plan: dict) -> None:
     cond_txt = ("同じ準備時間で、栄養の不足を同じ換算で評価して組んだ外食のみ" if ignore_nutrition
                 else "同じ準備時間・栄養の条件で組んだ最小コストの外食のみ")
     st.caption(
-        f"この案は外食のみより1日 {abs(diff):,.0f}円{word}です。自炊の費用はロス率{config.LOSS_RATE:.0%}と光熱費{config.UTILITY_YEN_PER_MEAL}円/食、"
+        f"この案は外食のみより1日 {abs(diff):,.0f}円{word}です。自炊の費用は{config.LOSS_LABEL}{config.LOSS_RATE:.0%}と光熱費{config.UTILITY_YEN_PER_MEAL}円/食、"
         f"準備時間は買い物{config.SHOP_MIN_PER_MEAL}分/食を含み（いずれも仮定）、"
         f"比べる相手は{cond_txt}です。毎日同じ案を続けた場合の目安です。"
     )
@@ -459,7 +459,7 @@ if not res["feasible"]:
                            + "下の「栄養の充足度」で確認できます。")
             show_plan(plan, 100 + n_c, compare=False)
             st.divider()
-    st.page_link("app.py", label="条件を変更する")
+    st.page_link("home.py", label="条件を変更する")
     st.stop()
 
 plans = res["plans"]
@@ -512,4 +512,4 @@ if b1.button("好き度を登録する"):
     else:
         st.info("好き度の登録ページは、まだ作成されていません。")
 if b2.button("条件を変更する"):
-    st.switch_page("app.py")
+    st.switch_page("home.py")
