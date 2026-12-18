@@ -10,7 +10,7 @@ import streamlit as st
 
 st.set_page_config(page_title="一日の提案", page_icon="🍚", layout="wide")
 
-from src import config, db, optimize as opt, ui, user_recipes as ur  # noqa: E402
+from src import config, db, optimize as opt, ui, user_recipes as ur, preferences  # noqa: E402
 from src.sources import ESTIMATED_EATOUT_NOTE, sources_markdown  # noqa: E402
 from src.data_loader import load_meals, load_recipes  # noqa: E402
 
@@ -69,7 +69,8 @@ if avoid_recent:
 st.caption("食事の条件：" + "／".join(_opts))
 
 # ---------- 候補（自作レシピ・好き度）の読み込み ----------
-user = cond.get("nickname")
+# 現在のログイン状態を使用する（好みページでログインした場合にも対応）
+user = st.session_state.get("user")
 recipe_rows = db.load_candidate_recipes(user, cond.get("use_own", False), cond.get("use_public", False)) \
     if (cond.get("use_own") or cond.get("use_public")) else []
 likes = db.get_likes(user) if (user and cond.get("lam", 0) > 0) else {}
@@ -81,6 +82,7 @@ recent = db.get_recent_recipe_ids(user, today, config.RECENT_DAYS) if (user and 
 # 同じ条件・同じ候補・同じ好き度なら、計算し直さずに前の結果を使う
 cache_key = json.dumps({
     "cond": cond,
+    "user": user,
     "recipes": [[r["id"], r["cost_yen"], r["prep_min"], r["kcal"], r["protein_g"], r["fat_g"],
                  r["carb_g"], r["exclude_slots"]] for r in sorted(recipe_rows, key=lambda r: r["id"])],
     "likes": sorted(likes.items()),
@@ -122,7 +124,8 @@ else:
 
     slot = _slots(meals)
     res = opt.optimize_topn(slot, cond["budget"], cond["max_prep"], opt_target, config.AUX_NUTRIENTS,
-                            likes=likes, lam=cond.get("lam", 0), on_progress=_on_progress, shortfall=shortfall)
+                            likes=preferences.effective_likes(meals, likes), lam=cond.get("lam", 0),
+                            on_progress=_on_progress, shortfall=shortfall)
     # 外食だけで同じ条件（予算・準備時間・栄養）を満たす最小コスト。節約額の比較に使う
     # （外食のみモードでは比べる意味がないので計算しない）
     if res["feasible"] and mode != "eatout":
@@ -173,7 +176,7 @@ if (cond.get("use_own") or cond.get("use_public")) and not recipe_rows:
 if cond.get("lam", 0) > 0:
     if likes:
         st.caption(f"好みの重視度 {cond['lam']}：評価額 ＝ 総コスト − {cond['lam']}×(好き度−3の合計)。"
-                   "好き度が未登録の食事は「3（普通）」として扱います。")
+                   "料理別の評価を優先し、未評価ならジャンル・店舗の登録済み評価（両方あれば平均）を使います。すべて未評価なら3です。")
     else:
         st.info("好き度が未登録のため、好みは反映されていません。")
 
@@ -433,6 +436,9 @@ def show_plan(plan: dict, n: int, compare: bool = True) -> None:
 
 
 if not res["feasible"]:
+    # 解なしのときは、前回の提案を好み登録ページに残さない（北村さんの変更を、高居さんの新しい解なしの処理へ移した）
+    st.session_state.pop("proposed_meals", None)
+    st.session_state.pop("proposed_meals_user", None)
     show_reason(res["reason"])
     closest = res.get("closest", [])
     if closest:
@@ -502,6 +508,7 @@ for plan in plans:
             proposed.append({"recipe_id": r["recipe_id"], "name": r["name"], "type": r["type"],
                              "owner": r.get("owner") if pd.notna(r.get("owner")) else None})
 st.session_state["proposed_meals"] = proposed
+st.session_state["proposed_meals_user"] = user
 
 # ---------- 画面遷移 ----------
 b1, b2 = st.columns(2)
