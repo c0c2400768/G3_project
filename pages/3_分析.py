@@ -72,6 +72,7 @@ prep_default = int(saved_params.get("prep", prep_default))
 _g0, _gs = min(config.PREP_GRID), config.PREP_GRID[1] - config.PREP_GRID[0]
 prep_default = _g0 + round((prep_default - _g0) / _gs) * _gs  # 15分刻みに丸める
 loss_default = int(round(saved_params.get("loss", config.LOSS_RATE) * 100))
+# 光熱費・買い物時間のスライダーの初期値（前回の分析条件があればそれ、なければ config の基準値）
 utility_default = int(saved_params.get("utility", config.UTILITY_YEN_PER_MEAL))
 shop_default = int(saved_params.get("shop", config.SHOP_MIN_PER_MEAL))
 
@@ -81,6 +82,7 @@ with st.form("analysis_conditions"):
     budget_input = c1.number_input("1日の予算（円）", 500, 5000, budget_default, 100, key="analysis_budget")
     prep_input = c2.slider("準備時間の上限（分／日）", min_value=min(config.PREP_GRID), max_value=max(config.PREP_GRID), step=15, value=max(min(prep_default, max(config.PREP_GRID)), min(config.PREP_GRID)), key="analysis_prep")
     loss_input = c3.slider("自炊の食材ロス率", 0, 40, max(0, min(40, loss_default)), 5, format="%d%%", key="analysis_loss") / 100
+    # 2026-11-27 追加：自炊の光熱費（円/食）と買い物時間（分/食）。発表で受けた質問への対応で、仮定値を動かして確かめる
     d1, d2 = st.columns(2)
     utility_input = d1.slider("自炊の光熱費（円／食）", min(config.UTILITY_GRID), max(config.UTILITY_GRID),
                               utility_default, 5, key="analysis_utility",
@@ -106,6 +108,7 @@ if not saved_params:
 budget = int(saved_params["budget"])
 prep = int(saved_params["prep"])
 loss = float(saved_params["loss"])
+# 古い分析条件（光熱費・買い物時間のキーがない）でも動くよう、なければ基準値を使う
 utility = int(saved_params.get("utility", config.UTILITY_YEN_PER_MEAL))
 shop = int(saved_params.get("shop", config.SHOP_MIN_PER_MEAL))
 st.caption(f"表示中の分析条件：予算 {budget:,} 円／日 · 準備時間 {prep} 分／日 · 食材ロス率 {loss:.0%}"
@@ -122,6 +125,7 @@ try:
         st.error("分析に必要な列が食事データにありません: " + ", ".join(missing))
         st.stop()
     funcs = analysis_functions()
+    # スライダーの光熱費・買い物時間で足し直す（load_meals で足した基準値は引いてから足すので二重にならない）
     meals = apply_cooking_overhead(meals, utility, shop)
     meals = funcs["apply_loss"](meals, loss)
     slotted = assign_slots(meals, energy, config.SLOT_RATIO, config.SLOT_TOL)

@@ -13,13 +13,23 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 @st.cache_data
 def load_meals() -> pd.DataFrame:
-    """1食テーブル（外食100件＋自炊90行）を返す。自炊は光熱費・買い物時間を含む（列 utility_yen・shop_min）。"""
+    """1食テーブル（外食100件＋自炊90行）を読み込んで返す。起動後は st.cache_data で使い回す。
+
+    読み込んだあとに、次の2つを加える（2026-11-27 追加）。
+      nutri_estimated 列：栄養が推定値の外食なら True（提案画面の「栄養推定」バッジに使う）。
+      光熱費・買い物時間：自炊の行の cost_yen・prep_min に config の値を足す（utility_yen・shop_min 列も付く）。
+    """
     meals = pd.read_csv(DATA_DIR / "meals.csv", encoding="utf-8-sig")
-    # 栄養が推定値の外食（gaishoku_candidates.csv の is_assumed）。meals.csv の is_assumed は全行 True のため使わない
+
+    # 栄養が推定値の外食（サイゼリヤ・丸亀製麺・日高屋・マクドナルドのセット、計30件）。
+    # meals.csv の is_assumed 列は全行 True（準備時間が仮定値という意味）で区別に使えないため、
+    # 外食の元データ gaishoku_candidates.csv の is_assumed（栄養が公式値でない）を見る
     g = pd.read_csv(DATA_DIR / "gaishoku_candidates.csv", encoding="utf-8-sig", usecols=["meal_id", "is_assumed"])
-    est_ids = set(g.loc[g["is_assumed"].astype(str).str.lower().eq("true"), "meal_id"].str.lower())
+    is_est = g["is_assumed"].astype(str).str.lower().eq("true")  # 文字の "True"/"False" を真偽にする
+    est_ids = set(g.loc[is_est, "meal_id"].str.lower())  # meals.csv の meal_id は小文字（g001）なのでそろえる
     meals["nutri_estimated"] = meals["meal_id"].str.lower().isin(est_ids)
-    # 自炊に光熱費と買い物時間を足す（値は config。分析ページでは画面から変えられる）
+
+    # 自炊に光熱費と買い物時間を足す（値は config。分析ページではスライダーの値で足し直す）
     from src import config
     from src.optimize import apply_cooking_overhead
     return apply_cooking_overhead(meals, config.UTILITY_YEN_PER_MEAL, config.SHOP_MIN_PER_MEAL)

@@ -151,7 +151,9 @@ __ICON_RULES__
 .ui-chip { font-size: .8rem; font-weight: 700; padding: .15rem .6rem; border-radius: 999px; }
 .ui-chip-cook { background: rgba(27, 175, 122, .16); color: #1baf7a; }
 .ui-chip-out { background: rgba(70, 130, 230, .16); color: #4b8ef0; }
+/* 「朝食なし」のチップ。灰色 */
 .ui-chip-none { background: rgba(128, 128, 128, .18); color: inherit; }
+/* 栄養が推定値の食事のバッジ（「栄養推定」「AI概算」）。オレンジ系 */
 .ui-chip-est { background: rgba(230, 160, 40, .18); color: #c98a12; margin-left: .3rem; }
 .ui-meal-name { font-size: 1.15rem; font-weight: 700; line-height: 1.4; }
 .ui-meal-meta { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .95rem; opacity: .8; }
@@ -442,6 +444,7 @@ def result_banner(label: str, value: str, unit: str, sub: str) -> None:
     )
 
 
+# 献立カードの「外食／自炊」チップの色の class。ここにない type（「朝食なし」の "なし"）は灰色の ui-chip-none
 _CHIP_CLASS = {"自炊": "ui-chip-cook", "外食": "ui-chip-out"}
 
 
@@ -450,6 +453,7 @@ def meal_cards(meals: list[dict]) -> None:
     cards = "".join(
         f'<div class="ui-meal"><div class="ui-meal-top"><span class="ui-meal-slot">{html.escape(m["slot"])}</span>'
         f'<span><span class="ui-chip {_CHIP_CLASS.get(m["type"], "ui-chip-none")}">{html.escape(m["type"])}</span>'
+        # 推定バッジ（est が空でなければ、外食／自炊のチップの右に付ける）
         + (f'<span class="ui-chip ui-chip-est">{html.escape(m["est"])}</span>' if m.get("est") else "")
         + '</span></div>'
         f'<div class="ui-meal-name">{html.escape(m["name"])}</div>'

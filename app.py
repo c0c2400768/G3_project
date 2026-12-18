@@ -19,6 +19,7 @@ PROPOSAL_PAGE = "pages/1_提案.py"
 SEX = {"男性": "male", "女性": "female"}
 ACTIVITY = {"低い": "low", "ふつう": "normal", "高い": "high"}
 SLOT_NAMES = {"morning": "朝", "lunch": "昼", "dinner": "夜"}
+# 食事の種類の選択肢に付けるアイコン（Material Symbols の名前）
 MODE_ICON = {"mix": "sync_alt", "eatout": "storefront", "cook": "skillet"}
 
 st.session_state.setdefault("user", None)
@@ -154,15 +155,19 @@ with left:
             "身体活動レベル", list(ACTIVITY), default=act_default, key="act_sel", label_visibility="collapsed", width="stretch",
             format_func=lambda k: f":material/{ACT_ICON[k]}: {k}",
         ) or act_default
+        # ---- 2026-11-27 追加：食事の種類・朝食なし・栄養を目安にする ----
+        # 食事の種類（組み合わせ／外食のみ／自炊のみ）。前回確定した値を初期値にする
         ui.field_label("食事の種類", "utensils",
                        help="組み合わせ：外食と自炊から安い組み合わせを選ぶ／外食のみ・自炊のみ：その日の事情に合わせて限定する")
         meal_mode = st.segmented_control(
             "食事の種類", list(config.MEAL_MODES), default=prev.get("meal_mode", "mix"), key="mode_sel",
             label_visibility="collapsed", width="stretch",
             format_func=lambda k: f":material/{MODE_ICON[k]}: {config.MEAL_MODES[k]}",
-        ) or "mix"
+        ) or "mix"  # 選択を外された（None）ときは「組み合わせ」に戻す
+        # 朝食を食べない人向け。オンにすると昼・夜の2食で1日分を計算する
         skip_breakfast = st.toggle("朝食を食べない（昼・夜の2食で1日分をとる）", value=prev.get("skip_breakfast", False),
                                    key="skip_bf")
+        # 朝食なしなどで解が出ないときの逃げ道。栄養の不足を費用に換算して並び順に反映する（ソフト制約）
         ignore_nutrition = st.toggle(
             "栄養は目安にする（不足は費用に換算）", value=prev.get("ignore_nutrition", False), key="ignore_nut",
             help="栄養の基準を「必ず満たす条件」から外します。エネルギー・たんぱく質の不足分を"
@@ -180,6 +185,7 @@ with left:
                 disabled=not logged_in,
                 help="0 は費用だけで選びます。大きいほど、好き度が高い食事を選びやすくなります（ログイン時のみ）。",
             )
+            # 2026-11-27 追加：提案ページの「この案にする」で記録した料理を、直近の日数ぶん候補から外す
             avoid_recent = st.checkbox(
                 f"直近{config.RECENT_DAYS}日に選んだ料理を候補から外す", value=prev.get("avoid_recent", False),
                 disabled=not logged_in,
@@ -197,9 +203,10 @@ with right:
     kcal = config.KCAL_TABLE[SEX[sex_label]][ACTIVITY[act_label]]
     ui.preview_card(
         kcal,
+        # 朝・昼・夜の目安kcal。朝食なしなら朝は0で、昼・夜に配分し直した値を出す
         [(SLOT_NAMES[s] + ("（なし）" if skip_breakfast and s == "morning" else ""), round(kcal * r))
          for s, r in (config.SLOT_RATIO_NO_BREAKFAST if skip_breakfast else config.SLOT_RATIO).items()],
-        round(budget / (2 if skip_breakfast else 3)),
+        round(budget / (2 if skip_breakfast else 3)),  # 1食あたりの予算（朝食なしなら2食で割る）
         "準備時間が短いほど、自炊が選べず費用が上がります。目標エネルギーは食事摂取基準（2025年版）の推定エネルギー必要量です。",
         rich=True,
     )
@@ -218,10 +225,11 @@ if submitted:
         "use_own": bool(use_own) if user else False,
         "use_public": bool(use_public) and db_ok,
         "nickname": user,
+        # 以下は 2026-11-27 追加。提案ページ（pages/1_提案.py）で読む
         "meal_mode": meal_mode,
         "skip_breakfast": bool(skip_breakfast),
         "ignore_nutrition": bool(ignore_nutrition),
-        "avoid_recent": bool(avoid_recent) if user else False,
+        "avoid_recent": bool(avoid_recent) if user else False,  # 記録はログイン中だけなので、未ログインでは使わない
     }
     if Path(__file__).resolve().parent.joinpath(PROPOSAL_PAGE).exists():
         st.switch_page(PROPOSAL_PAGE)
