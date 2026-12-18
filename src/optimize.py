@@ -12,43 +12,79 @@ SLOTS = ("morning", "lunch", "dinner")  # 食事の枠（朝・昼・夜の順�
 EPS = 1e-9  # 小数の誤差で境界値を落とさないための微小値
 
 
-def apply_cooking_overhead(meals_df, utility_yen, shop_min):
-    """自炊の行に、光熱費（円/食）を費用へ、買い物時間（分/食）を準備時間へ足した表を返す。外食は変えない。
+def apply_cooking_overhead(meals_df, utility_yen, shop_min):  # 自炊に光熱費・買い物時間を足す関数
+    """自炊の行に、光熱費を費用へ、買い物時間を準備時間へ足した表を返す。外食の行は変えない。
 
-    何度呼んでも二重に足さないよう、足した値を utility_yen・shop_min 列に持ち、前の値を引いてから足し直す。
-    ロス率を掛け直す apply_loss（sensitivity.ipynb）は utility_yen 列を足し戻すので、順番はどちらでもよい。
+    2026-11-27 追加。第6回発表の質問（「光熱費や買い物の時間は入っていないのか」）への対応。
+
+    入力
+      meals_df: meals.csv と同じ列の表（type, cost_yen, prep_min 列が必要）。
+      utility_yen: 自炊1食あたりの光熱費（円）。例 20。
+      shop_min: 自炊1食あたりの買い物時間（分）。例 5。
+    戻り値
+      新しい DataFrame（元の表は書き換えない）。utility_yen・shop_min 列が付く（外食の行は0）。
+    二重に足さない工夫
+      足した値を utility_yen・shop_min 列に残しておき、もう一度呼ばれたら「前に足した値を引いてから
+      新しい値を足す」。そのため、読み込み時（data_loader）と分析ページのスライダーで2回呼んでもずれない。
+    ロス率との関係
+      sensitivity.ipynb の apply_loss は cost_yen を base_cost_yen から作り直すが、utility_yen 列を
+      足し戻すようにしてあるので、この関数と apply_loss はどちらを先に呼んでもよい。
     """
-    out = meals_df.copy()
-    cooked = out["type"].eq("自炊")
-    old_u = pd.to_numeric(out.get("utility_yen", 0), errors="coerce").fillna(0) if "utility_yen" in out else 0.0
-    old_s = pd.to_numeric(out.get("shop_min", 0), errors="coerce").fillna(0) if "shop_min" in out else 0.0
+    out = meals_df.copy()  # 元の表は書き換えない
+    cooked = out["type"].eq("自炊")  # 自炊の行（True/False の列）
+    # 前に足した値（列がなければ0＝まだ足していない）
+    old_u = pd.to_numeric(out["utility_yen"], errors="coerce").fillna(0) if "utility_yen" in out else 0.0
+    old_s = pd.to_numeric(out["shop_min"], errors="coerce").fillna(0) if "shop_min" in out else 0.0
+    # 今回足す値（自炊の行だけ。外食は0）
     new_u = np.where(cooked, float(utility_yen), 0.0)
     new_s = np.where(cooked, float(shop_min), 0.0)
+    # 前の値を引いてから新しい値を足す（何度呼んでも結果は同じ）
     out["cost_yen"] = out["cost_yen"].astype(float) - old_u + new_u
     out["prep_min"] = out["prep_min"].astype(float) - old_s + new_s
+    # 次に呼ばれたときのために、足した値を列に残す
     out["utility_yen"] = new_u
     out["shop_min"] = new_s
     return out
 
 
-SKIP_TYPE = "なし"            # 朝食なしの行の type
-SKIP_ID = "NO_BREAKFAST"      # 朝食なしの行の meal_id / recipe_id
+# ---------- 食事の種類・朝食なし（2026-11-27 追加） ----------
+SKIP_TYPE = "なし"            # 「朝食なし」の行の type（外食・自炊と区別するための値）
+SKIP_ID = "NO_BREAKFAST"      # 「朝食なし」の行の meal_id / recipe_id
+# 食事の種類ごとに、候補に残す type。mix=組み合わせ、eatout=外食のみ、cook=自炊のみ
 MODE_TYPES = {"mix": ("外食", "自炊"), "eatout": ("外食",), "cook": ("自炊",)}
 
 
-def filter_meal_mode(meals_df, mode):
-    """食事の種類（mix=組み合わせ / eatout=外食のみ / cook=自炊のみ）で候補を絞る。"""
-    return meals_df[meals_df["type"].isin(MODE_TYPES.get(mode, MODE_TYPES["mix"]))].copy()
+def filter_meal_mode(meals_df, mode):  # 外食のみ／自炊のみで候補を絞る関数
+    """食事の種類で候補の食事を絞った表を返す。
 
-
-def add_skip_breakfast(slot_df):
-    """朝食なし用：朝の候補を「朝食なし」（費用・準備時間・栄養すべて0）の1件だけにした表を返す。
-
-    assign_slots の後に呼ぶ。昼・夜は通常どおり。最適化の関数は3食の形のまま使える。
+    入力
+      meals_df: meals.csv と同じ列の表（type 列が必要）。
+      mode: "mix"（組み合わせ）/ "eatout"（外食のみ）/ "cook"（自炊のみ）。知らない値は "mix" として扱う。
+    戻り値
+      条件に合う行だけの新しい DataFrame。
     """
-    out = slot_df.copy()
-    out["can_morning"] = False
+    keep = MODE_TYPES.get(mode, MODE_TYPES["mix"])  # 残す type の組
+    return meals_df[meals_df["type"].isin(keep)].copy()
+
+
+def add_skip_breakfast(slot_df):  # 朝食なし用の行を足す関数
+    """朝食なし用に、朝の候補を「朝食なし」1件だけにした表を返す。
+
+    考え方
+      最適化（optimize / optimize_topn）は「朝・昼・夜から1食ずつ選ぶ」形で書かれている。
+      関数を書き換えずに2食にするため、費用・準備時間・栄養がすべて0の「朝食なし」という食事を1行足し、
+      朝はそれしか選べないようにする。昼・夜の2食で1日分の栄養を満たす計算になる。
+    入力
+      slot_df: assign_slots の出力（can_morning / can_lunch / can_dinner 列つき）。
+               昼・夜の配分は呼び出し側で config.SLOT_RATIO_NO_BREAKFAST を使って計算しておく。
+    戻り値
+      新しい DataFrame（元の行はすべて朝の候補から外し、末尾に「朝食なし」の行を足したもの）。
+    """
+    out = slot_df.copy()  # 元の表は書き換えない
+    out["can_morning"] = False  # ふつうの食事は朝に選ばない
+    # 数値の列はすべて0（費用・準備時間・栄養が0）。True/False の列は対象外（空欄のままでよい）
     row = {c: 0.0 for c in out.columns if pd.api.types.is_numeric_dtype(out[c]) and out[c].dtype != bool}
+    # 文字の列と枠の列を埋める。朝だけに入り、昼・夜には入らない
     row.update(meal_id=SKIP_ID, recipe_id=SKIP_ID, name="朝食なし", type=SKIP_TYPE, exclude_slots="",
                can_morning=True, can_lunch=False, can_dinner=False)
     return pd.concat([out, pd.DataFrame([row])], ignore_index=True)
@@ -397,13 +433,20 @@ def optimize_topn(meals_df, budget_yen, max_prep_min, nutrition_target, aux_nutr
     else:
         dev = np.zeros(len(df))
 
-    # 不足の換算に使う栄養（keys の中の位置, 下限, 円/単位）
+    # ---- ソフト制約（2026-11-27 追加。「栄養は目安にする」設定で使う） ----
+    # 栄養を「満たさないと選べない条件」ではなく、「足りない分を円に換算して評価額に足す目標」にする。
+    # soft は [(栄養が keys の何番目か, 下限, 1単位あたりの円), ...]。shortfall を渡さなければ空（従来どおり）
     soft = [(keys.index(k), lo_, yen) for k, (lo_, yen) in (shortfall or {}).items() if k in keys]
 
     def _penalty(t):
-        """栄養の合計の表 t（…×栄養項目）から、不足の換算額の表を返す。"""
-        out = np.zeros(t.shape[:-1])
+        """栄養の合計 t から、下限に足りない分を円に換算した額を返す。
+
+        入力: t は最後の次元が栄養項目（keys の順）の配列。1案なら (栄養数,)、昼×夜の表なら (昼, 夜, 栄養数)。
+        戻り値: 最後の次元を除いた形の配列（1案ならスカラー、表なら 昼×夜 の表）。足りていれば0。
+        """
+        out = np.zeros(t.shape[:-1])  # 栄養の次元を除いた形の0の表
         for pos, lo_, yen in soft:
+            # 下限 − 合計 がプラスなら不足。マイナス（足りている）は0にしてから円に換算して足す
             out += yen * np.maximum(0.0, lo_ - t[..., pos])
         return out
 
@@ -439,6 +482,7 @@ def optimize_topn(meals_df, budget_yen, max_prep_min, nutrition_target, aux_nutr
         if m == 0:
             continue
         like_sum = dev[i] + dev[cj][:, None] + dev[ck][None, :]
+        # 評価額 ＝ 総コスト − 好みの補正 ＋ 栄養の不足の換算額（ソフト制約がなければ0）。条件外は inf
         ev = np.where(mask, c - lam * like_sum + (_penalty(tot) if soft else 0.0), np.inf).ravel()
         take = min(keep, m)
         idx = np.argpartition(ev, take - 1)[:take] if take < ev.size else np.arange(ev.size)
@@ -462,6 +506,7 @@ def optimize_topn(meals_df, budget_yen, max_prep_min, nutrition_target, aux_nutr
             plan = _plan(df, triple, keys, aux_nutrients)
             plan["eval"] = float(ev[o])
             plan["like_sum"] = float(dev[list(triple)].sum())
+            # この案の栄養の不足を円に換算した額（画面の警告とタブに出す。総コストには含めない）
             plan["shortfall_yen"] = float(_penalty(nut[list(triple)].sum(axis=0))) if soft else 0.0
             plans.append(plan)
             chosen_sets.append(meals)

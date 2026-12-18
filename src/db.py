@@ -299,29 +299,48 @@ def save_likes(nickname: str, scores: dict[str, int]) -> tuple[bool, str]:
     return True, "保存しました。"
 
 
-# ---------- 献立の記録（meal_history テーブル。昨日・一昨日の料理を候補から外すために使う） ----------
+# ---------- 献立の記録（meal_history テーブル。2026-11-27 追加） ----------
+# 用途：提案ページの「この案にする」で選んだ献立を日付つきで保存し、翌日以降に
+#       「昨日・一昨日に選んだ料理」を候補から外す（毎日同じ提案になる問題への対策）。
+# テーブルは sql/schema_history.sql で作る。主キーは (nickname, served_date, slot)。
+
+
 def today_jst():
-    """日本時間の今日の日付（Community Cloud のサーバーは UTC のため明示する）。"""
-    # タイムゾーンのデータ（tzdata）がない環境でも動くよう、UTC+9 の固定のずれで計算する（日本に夏時間はない）
+    """日本時間の今日の日付（datetime.date）を返す。
+
+    Community Cloud のサーバーは UTC で動くので、そのまま date.today() を使うと
+    日本時間の 0〜9 時に前日の日付になる。UTC+9 時間の固定のずれで計算する
+    （タイムゾーンのデータ tzdata がない環境でも動く。日本には夏時間がないので固定でよい）。
+    """
     return datetime.now(timezone(timedelta(hours=9))).date()
 
 
 def save_history(nickname: str, served_date, meals: list[dict]) -> tuple[bool, str]:
-    """その日に選んだ献立を保存する。同じ日の記録は置き換える。meals は slot, recipe_id, name の dict。"""
+    """その日に選んだ献立を保存する。同じ日の記録はすべて置き換える。
+
+    入力
+      nickname: ログイン中のニックネーム（未ログインなら保存しない）。
+      served_date: 献立の日付（datetime.date。ふつうは today_jst()）。
+      meals: [{"slot": "lunch", "recipe_id": "R110", "name": "…"}, ...]。「朝食なし」の行は呼び出し側で除く。
+    戻り値
+      (成功したか, 画面に出すメッセージ)。DB に接続できない・テーブルがないときも例外は出さず False を返す。
+    """
     if not nickname:
         return False, "ログインが必要です。"
-    rows = []
+    rows = []  # 保存する行
     for m in meals:
         rid, slot = str(m.get("recipe_id", "")), m.get("slot")
+        # 値の検証（枠は3種類のどれか、recipe_id は1〜50文字。テーブルの check 制約と同じ）
         if slot not in ("morning", "lunch", "dinner") or not 1 <= len(rid) <= 50:
             return False, "献立の値が正しくありません。"
         rows.append({"nickname": nickname, "served_date": served_date.isoformat(), "slot": slot,
-                     "recipe_id": rid, "name": str(m.get("name", ""))[:80]})
+                     "recipe_id": rid, "name": str(m.get("name", ""))[:80]})  # 料理名は80文字まで
     if not is_available():
         return False, UNAVAILABLE_MSG
     try:
         t = get_client().table("meal_history")
-        # 朝食なしで選び直したときに古い朝の記録が残らないよう、その日の分を消してから入れる
+        # 先にその日の記録を消してから入れ直す。上書き（upsert）だけだと、朝食ありの案から
+        # 朝食なしの案に選び直したときに、古い朝の記録が残ってしまうため
         t.delete().eq("nickname", nickname).eq("served_date", served_date.isoformat()).execute()
         if rows:
             t.insert(rows).execute()
@@ -331,16 +350,22 @@ def save_history(nickname: str, served_date, meals: list[dict]) -> tuple[bool, s
 
 
 def get_recent_recipe_ids(nickname: str | None, today, days: int) -> dict[str, str] | None:
-    """today の前日から days 日前までに記録した料理 {recipe_id: 料理名}。今日の分は含めない。
+    """直近 days 日（今日は含めない）に記録した料理を {recipe_id: 料理名} で返す。
 
-    未ログイン・接続失敗・テーブル未作成のときは None（呼び出し側で「除外できなかった」と示す）。
+    例：today=11/27, days=2 なら 11/25〜11/26 の記録。今日の分を含めないのは、
+    今日選んだ案を出し直したときに、その料理が消えてしまわないようにするため。
+    戻り値
+      記録がなければ空の dict。未ログイン・接続失敗・テーブル未作成のときは None
+      （呼び出し側で「除外できなかった」と表示するため、空と区別する）。
     """
     if not nickname or not is_available():
         return None
     try:
-        start = (today - timedelta(days=days)).isoformat()
+        start = (today - timedelta(days=days)).isoformat()  # 期間の初日（この日を含む）
         rows = (get_client().table("meal_history").select("recipe_id,name")
-                .eq("nickname", nickname).gte("served_date", start).lt("served_date", today.isoformat())
+                .eq("nickname", nickname)
+                .gte("served_date", start)               # start 以降
+                .lt("served_date", today.isoformat())    # 今日より前（今日は含めない）
                 .execute().data)
         return {r["recipe_id"]: r["name"] for r in rows}
     except Exception:
