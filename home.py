@@ -11,7 +11,7 @@ import streamlit as st
 
 st.set_page_config(page_title="学生の食事判断支援アプリ", page_icon="🍚", layout="wide")
 
-from src import auth, config, db, ui  # noqa: E402  （set_page_config は最初に呼ぶ必要がある）
+from src import auth, config, db, inputs, ui  # noqa: E402  （set_page_config は最初に呼ぶ必要がある）
 from src.data_loader import load_meals  # noqa: E402
 from src.sources import sources_markdown  # noqa: E402
 
@@ -53,12 +53,13 @@ with top_right.popover(current_user or "ログイン / 登録", icon=":material/
 logged_in = bool(st.session_state["user"])
 
 # ---------- バナー（このアプリで分かること） ----------
+# 2026-12-18 変更：以前は「外食のみ 1,170円／最適 763円／節約 約12,000円」という例の数字を出していたが、
+# 自分の結果（節約額）に見えて紛らわしいという指摘を受け、使い方の3ステップに置き換えた
 ui.hero_stats(
     "今日の1日、外食と自炊をどう組む？",
     "予算・準備時間・栄養の条件から、費用がいちばん安い朝・昼・夜の組み合わせを提案します。",
-    [("外食のみ（例）", "1,170円", False, "soup"), ("最適な組み合わせ（例）", "763円", True, "pot"),
-     ("1か月の節約（例）", "約12,000円", False, "coins")],
-    note="例は、女性・ふつう・予算2,000円・準備時間90分の場合の結果です（自炊の光熱費・買い物時間を含む）。条件によって変わります。",
+    [("STEP 1", "下で条件を入れる", False, "sliders"), ("STEP 2", "安い順に5案を見る", True, "list"),
+     ("STEP 3", "外食だけの場合と比べる", False, "coins")],
 )
 
 # ---------- 入力の範囲と刻み ----------
@@ -79,55 +80,11 @@ SEX_ICON = {"男性": "man", "女性": "woman"}
 ACT_ICON = {"低い": "event_seat", "ふつう": "directions_walk", "高い": "directions_run"}
 
 
-def _clamp(v, lo, hi):
-    return max(lo, min(hi, int(v)))
-
-
-def _snap(v, lo: int, hi: int, step: int) -> int:
-    """範囲内に収め、lo から step 刻みの値に丸める（例：47分 → 45分）。"""
-    v = _clamp(v, lo, hi)
-    return _clamp(lo + round((v - lo) / step) * step, lo, hi)
-
-
-def _adjust(key: str, delta: int, lo: int, hi: int, step: int) -> None:
-    """増減ボタンの処理。範囲を超えず、刻みに乗るようにそろえる。"""
-    st.session_state[key] = _snap(st.session_state[key] + delta, lo, hi, step)
-
-
-def _on_type(key: str, lo: int, hi: int, step: int) -> None:
-    """直接入力された値を刻みに丸める。"""
-    st.session_state[key] = _snap(st.session_state[key], lo, hi, step)
-
-
 # 値は session_state に持つ（ボタンで増減するため）。前回確定した条件があればそれを初期値にする
-st.session_state.setdefault("budget_v", _snap(prev.get("budget", BUDGET_DEFAULT), BUDGET_MIN, BUDGET_MAX, BUDGET_STEP))
-st.session_state.setdefault("prep_v", _snap(prev.get("max_prep", 90), PREP_MIN, PREP_MAX, PREP_STEP))
-
-
-def stepper(key: str, label: str, icon: str, lo: int, hi: int, step: int,
-            buttons: tuple[int, int], help: str | None = None) -> int:
-    """数直線のように「−大 −小［値］+小 +大」を1行に並べた入力。現在の値を返す。
-
-    buttons: 増減ボタンの幅 (小, 大)。例 (100, 500) なら −500 −100［値］+100 +500。
-    値の欄はクリックして直接入力もできる（Enter か枠の外をクリックで確定し、step 刻みに丸める）。
-    """
-    ui.field_label(label, icon, help)
-    small, big = buttons
-
-    def _btn(d: int) -> None:
-        kind = "dec" if d < 0 else "inc"
-        st.button(f"{d:+,}".replace("-", "−"), key=f"{kind}_{key}_{abs(d)}", on_click=_adjust,
-                  args=(key, d, lo, hi, step), width="stretch")
-
-    # st.columns はスマホ幅で縦に積まれてしまうため、折り返さない横並びの入れ物にする（幅の配分は ui.py の CSS）
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"stepper_{key}"):
-        _btn(-big)
-        _btn(-small)
-        st.number_input(label, min_value=lo, max_value=hi, step=step, format="%d", key=key,
-                        label_visibility="collapsed", on_change=_on_type, args=(key, lo, hi, step))
-        _btn(small)
-        _btn(big)
-    return st.session_state[key]
+st.session_state.setdefault("budget_v", inputs.snap(prev.get("budget", BUDGET_DEFAULT), BUDGET_MIN, BUDGET_MAX, BUDGET_STEP))
+st.session_state.setdefault("prep_v", inputs.snap(prev.get("max_prep", 90), PREP_MIN, PREP_MAX, PREP_STEP))
+# 増減ボタンつきの入力は src/inputs.py の stepper（分析ページと共通）。2026-12-18 にここから移した
+stepper = inputs.stepper
 
 
 # ---------- 条件入力と、入力に合わせた目安 ----------
@@ -170,9 +127,9 @@ with left:
                  f"{config.SHORTFALL_YEN_PER_KCAL}円/kcal で費用に換算して上乗せし、量が少なすぎる案が上位に来ないようにします。"
                  "朝食なしなどで案が出ないときに使います。",
         )
-        budget = stepper("budget_v", "1日の予算", "wallet", BUDGET_MIN, BUDGET_MAX, BUDGET_STEP, BUDGET_BUTTONS,
+        budget = stepper("budget_v", "1日の予算", "wallet", BUDGET_MIN, BUDGET_MAX, BUDGET_STEP, BUDGET_BUTTONS, unit="円",
                          help=f"{BUDGET_MIN:,}〜{BUDGET_MAX:,}円。数字をクリックすると直接入力できます（10円単位）。")
-        max_prep = stepper("prep_v", "1日の準備時間の上限", "clock", PREP_MIN, PREP_MAX, PREP_STEP, PREP_BUTTONS,
+        max_prep = stepper("prep_v", "1日の準備時間の上限", "clock", PREP_MIN, PREP_MAX, PREP_STEP, PREP_BUTTONS, unit="分",
                            help="自炊の買い物・調理・片付けと、外食の移動・待ち時間を合わせた1日の合計の上限")
         with st.expander("詳細設定（好み・自作レシピ）", icon=":material/settings:"):
             lam = st.slider(
@@ -236,7 +193,7 @@ st.markdown("")
 ui.feature_cards([
     ("list", "上位5案を比べる", "好みも反映できる"),
     ("heart", "栄養の充足度", "基準に対する割合"),
-    ("trend", "損益分岐の分析", "前提を動かして確認"),
+    ("trend", "時間と食費の関係", "何分あれば安くなるか"),
 ])
 
 with st.expander("出典と仮定値"):

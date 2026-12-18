@@ -1,4 +1,4 @@
-"""条件を動かして、外食と自炊の費用・損益分岐を比較する分析ページ。"""
+"""条件を動かして、外食と自炊の費用、準備時間と食費の関係を比較する分析ページ。"""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ import streamlit as st
 
 st.set_page_config(page_title="条件別の分析 | 食事判断支援", page_icon="📊", layout="wide")
 
-from src import config, ui  # noqa: E402
+from src import config, inputs, ui  # noqa: E402
 from src.data_loader import load_meals  # noqa: E402
 from src.sources import sources_markdown  # noqa: E402
 from src import optimize as opt  # noqa: E402
@@ -84,24 +84,35 @@ loss_default = int(round(saved_params.get("loss", config.LOSS_RATE) * 100))
 utility_default = int(saved_params.get("utility", config.UTILITY_YEN_PER_MEAL))
 shop_default = int(saved_params.get("shop", config.SHOP_MIN_PER_MEAL))
 
-with st.form("analysis_conditions"):
-    st.subheader("分析条件")
-    c1, c2, c3 = st.columns(3)
-    budget_input = c1.number_input("1日の予算（円）", 500, 5000, budget_default, 100, key="analysis_budget")
-    prep_input = c2.slider("準備時間の上限（分／日）", min_value=min(config.PREP_GRID), max_value=max(config.PREP_GRID), step=15, value=max(min(prep_default, max(config.PREP_GRID)), min(config.PREP_GRID)), key="analysis_prep")
-    loss_input = c3.slider(config.LOSS_LABEL, 0, 40, max(0, min(40, loss_default)), 5, format="%d%%", key="analysis_loss",
-                           help=config.LOSS_HELP) / 100
-    # 2026-11-27 追加：自炊の光熱費（円/食）と買い物時間（分/食）。発表で受けた質問への対応で、仮定値を動かして確かめる
-    d1, d2 = st.columns(2)
-    utility_input = d1.slider("自炊の光熱費（円／食）", min(config.UTILITY_GRID), max(config.UTILITY_GRID),
-                              utility_default, 5, key="analysis_utility",
-                              help=f"ガス・電気・水道代。基準は{config.UTILITY_YEN_PER_MEAL}円（計算による目安）")
-    shop_input = d2.slider("自炊の買い物時間（分／食）", min(config.SHOP_GRID), max(config.SHOP_GRID),
-                           shop_default, 1, key="analysis_shop",
-                           help=f"準備時間に足します。基準は{config.SHOP_MIN_PER_MEAL}分（仮定）")
+# 2026-12-18 変更（指摘「入力欄が入力しにくい。ホームのように見やすく入力しやすくすべき」への対応）：
+# 数値欄とスライダーをやめ、トップと同じ「−大 −小［値］+小 +大」の入力（src/inputs.py）にした。
+# 増減ボタンを使うため st.form はやめ、「確認して分析する」を押したときだけ計算する。
+with st.container(border=True, key="analysis_card"):
+    ui.section("分析条件", "sliders")
+    col_l, col_r = st.columns(2, gap="large")
+    with col_l:
+        st.markdown("**あなたの条件**")
+        budget_input = inputs.stepper("an_budget", "1日の予算", "wallet", 500, 5000, 10, (100, 500), unit="円",
+                                      default=budget_default)
+        prep_input = inputs.stepper("an_prep", "1日の準備時間の上限", "clock", min(config.PREP_GRID),
+                                    max(config.PREP_GRID), 15, (15, 30), unit="分", default=prep_default)
+    with col_r:
+        st.markdown("**自炊の前提（仮定値。動かして結果の変わり方を確かめる）**")
+        loss_input = inputs.stepper("an_loss", config.LOSS_LABEL, "pot", 0, 40, 5, (5, 10), unit="%",
+                                    help=config.LOSS_HELP, default=loss_default) / 100
+        # 2026-11-27 追加：自炊の光熱費（円/食）と買い物時間（分/食）。発表で受けた質問への対応で、仮定値を動かして確かめる
+        utility_input = inputs.stepper(
+            "an_utility", "自炊の光熱費（1食あたり）", "flame", min(config.UTILITY_GRID), max(config.UTILITY_GRID), 5,
+            (5, 10), unit="円", help=f"ガス・電気・水道代。基準は{config.UTILITY_YEN_PER_MEAL}円（計算による目安）",
+            default=utility_default)
+        shop_input = inputs.stepper(
+            "an_shop", "自炊の買い物時間（1食あたり）", "clock", min(config.SHOP_GRID), max(config.SHOP_GRID), 1,
+            (1, 5), unit="分", help=f"準備時間に足します。基準は{config.SHOP_MIN_PER_MEAL}分（仮定）",
+            default=shop_default)
     st.caption(f"目標エネルギー {energy:,} kcal/日 · 朝昼夕の配分 {config.SLOT_RATIO['morning']:.0%}/{config.SLOT_RATIO['lunch']:.0%}/{config.SLOT_RATIO['dinner']:.0%}。性別・活動量はトップページの条件を引き継いでいます。"
                "食事の種類・朝食なし・栄養を目安にする設定はこのページには反映せず、朝・昼・夜の3食を外食と自炊の組み合わせから、栄養の基準ありで分析します。")
-    submitted = st.form_submit_button("確認して分析する", type="primary", width="stretch")
+    submitted = st.button("確認して分析する", type="primary", width="stretch", key="confirm",
+                          icon=":material/analytics:")
 
 if submitted:
     saved_params = {
@@ -247,7 +258,7 @@ else:
             st.caption("• " + clue)
 
 def breakeven_advice(curve: pd.DataFrame, cross: int | None, current_prep: int, eatout_relaxed: bool = False) -> list[str]:
-    """損益分岐の結果から、利用者向けの「読み方」の文を作る（2026-12-18 追加）。
+    """準備時間と食費の関係（breakeven_curve）の結果から、利用者向けの「読み方」の文を作る（2026-12-18 追加）。
 
     入力: curve（breakeven_curve の結果）、cross（外食のみより安くなり始める上限。なければ None）、
           current_prep（今の分析条件の準備時間の上限）、
@@ -294,9 +305,11 @@ def breakeven_advice(curve: pd.DataFrame, cross: int | None, current_prep: int, 
 
 
 st.divider()
-st.subheader("準備時間と費用の損益分岐")
-st.caption("横軸は1日に使える準備時間、縦軸はその時間で組める1日の最小費用です。線が下がるほど費用を抑えられます。"
-           "破線は外食のみの費用です。")
+# 2026-12-18 変更：以前の見出しは「損益分岐」だったが、利益が出る話ではなく分かりにくいという指摘を受け、
+# 「準備時間を増やすと食費がどこまで下がるか」という問いの形にした（図・数値の中身は同じ）
+st.subheader("準備時間を増やすと、1日の食費はどこまで下がる？")
+st.caption("青い線は、1日に使える準備時間（横軸）ごとに組める、いちばん安い1日の食費（縦軸）です。"
+           "灰色の破線は外食だけで済ませた場合の食費です。青い線が破線より下にある時間なら、自炊を入れた方が安くなります（緑の範囲）。")
 try:
     curve = funcs["breakeven_curve"](slotted, int(budget), config.PREP_GRID, nutrition)
     # 2026-12-18 追加：外食のみで栄養の基準を満たせないと破線が出なかったため、そのときは
@@ -314,6 +327,19 @@ try:
         break_even_fig.for_each_trace(
             lambda t: t.update(name="外食のみ（栄養は目安・準備時間は制約なし）")
             if t.name == "外食のみ（準備時間は制約なし）" else None)
+    # 凡例・軸の言葉を分かりやすく言い換える（Notebook の関数は変えずに、ここで置き換える）
+    _names = {"最適な組み合わせの最小コスト": "その時間で組める、いちばん安い食費",
+              "外食のみ（準備時間は制約なし）": "外食だけの場合",
+              "外食のみ（栄養は目安・準備時間は制約なし）": "外食だけの場合（栄養が不足する）",
+              "外食のみより安くなり始める上限": "外食より安くなる時間",
+              "組み合わせが入れ替わる上限": "献立が変わる時間"}
+    break_even_fig.for_each_trace(lambda t: t.update(name=_names.get(t.name, t.name)))
+    break_even_fig.update_layout(xaxis_title="1日に使える準備時間（分）", yaxis_title="1日の食費（円）")
+    if switches["crossover_prep"] is not None:
+        # 外食より安くなる範囲を緑で塗る
+        break_even_fig.add_vrect(x0=switches["crossover_prep"], x1=max(config.PREP_GRID),
+                                 fillcolor="#1baf7a", opacity=0.10, line_width=0,
+                                 annotation_text="外食より安い範囲", annotation_position="bottom left")  # 上は破線と重なるので下に出す
     break_even_fig.update_xaxes(showgrid=True, gridcolor="#e6e5e1", zeroline=True, zerolinecolor="#b9b7b1")
     break_even_fig.update_yaxes(showgrid=True, gridcolor="#e6e5e1", zeroline=True, zerolinecolor="#b9b7b1")
     st.plotly_chart(break_even_fig, width="stretch")
@@ -323,8 +349,8 @@ try:
     a, b = st.columns(2)
     first = switches["first_feasible_prep"]
     cross = switches["crossover_prep"]
-    a.metric("初めて条件を満たす準備時間", f"{first} 分" if first is not None else "範囲内に解なし")
-    b.metric("外食より安くなる最初の準備時間枠", f"{cross} 分" if cross is not None else "範囲内では該当なし")
+    a.metric("献立を組める最短の準備時間", f"{first} 分" if first is not None else "範囲内では組めない")
+    b.metric("外食より安くなる準備時間", f"{cross} 分以上" if cross is not None else "範囲内では安くならない")
     if eatout_line_relaxed is not None:
         st.caption(f"外食だけでは栄養の基準を満たせないため、破線は栄養を目安にして組んだ外食のみ"
                    f"（{eatout_line_relaxed['kcal']:,.0f} kcal＝目標の{eatout_line_relaxed['kcal'] / energy:.0%}）の費用です。")
@@ -332,8 +358,15 @@ try:
     eo_word = "栄養が不足する外食のみ" if eatout_line_relaxed is not None else "外食のみ"
     if cross is not None:
         row = curve.loc[curve["max_prep_min"] == cross].iloc[0]
-        st.success(f"1日{cross}分の準備時間を確保して、自炊を取り入れてみましょう。"
-                   f"食費は1日約{row['total_cost']:,.0f}円で、{eo_word}より約{ref-row['total_cost']:,.0f}円節約できます。")
+        ok_rows = curve[curve["feasible"]]
+        min_cost = ok_rows["total_cost"].min()
+        min_prep = int(ok_rows.loc[ok_rows["total_cost"] <= min_cost + 0.5, "max_prep_min"].iloc[0])
+        msg = (f"1日{cross}分の準備時間を確保して、自炊を取り入れてみましょう。"
+               f"食費は1日約{row['total_cost']:,.0f}円で、{eo_word}より約{ref-row['total_cost']:,.0f}円節約できます。")
+        if min_prep > cross:
+            msg += (f"さらに{min_prep}分まで取れれば、1日約{min_cost:,.0f}円"
+                    f"（{eo_word}より約{ref-min_cost:,.0f}円、1か月で約{(ref-min_cost)*30:,.0f}円安い）まで下がります。")
+        st.success(msg)
     elif first is None:
         st.info("この範囲では条件を満たせません。1日の予算を増やして再計算してみましょう。")
     elif pd.isna(ref):
@@ -345,7 +378,7 @@ try:
         for line in breakeven_advice(curve, cross, prep, eatout_relaxed=eatout_line_relaxed is not None):
             st.markdown("- " + line)
 except Exception as exc:
-    st.warning(f"損益分岐の計算を表示できませんでした: {exc}")
+    st.warning(f"準備時間と食費の関係を表示できませんでした: {exc}")
 
 st.subheader(f"準備時間 × {config.LOSS_LABEL}")
 try:
@@ -383,7 +416,7 @@ with st.expander("分析の前提とデータ"):
     st.markdown(
         "- 最適化は朝・昼・夜の各1食を選び、予算・準備時間・栄養条件を満たす中で費用を最小化します。\n"
         "- 「外食のみとの差」とヒートマップは、外食のみにも同じ準備時間の上限をかけて比べます（提案ページと同じ）。"
-        "損益分岐のグラフの破線だけは、準備時間の上限をかけない外食のみの費用です。\n"
+        "「準備時間を増やすと…」のグラフの破線だけは、準備時間の上限をかけない外食のみの費用です。\n"
         "- 自炊の費用には光熱費、準備時間には買い物時間を含みます（上のスライダーで変更可）。\n"
         "- 補助栄養項目は厚生労働省「日本人の食事摂取基準（2025年版）」の18〜29歳の値です。女性の鉄は月経の有無で推奨量が異なるため判定しません。\n"
         f"- {config.LOSS_LABEL}（{config.LOSS_HELP}）、準備時間の刻み、栄養許容幅には仮定値が含まれます。\n"

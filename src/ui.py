@@ -142,6 +142,16 @@ __ICON_RULES__
 .ui-result-v span { font-size: 1.1rem; margin-left: .2rem; }
 .ui-result-s { font-size: .95rem; opacity: .8; }
 
+/* 解なしのカード（2026-12-18）：赤い帯と黄色い帯が並んで読みにくいという指摘を受け、1枚にまとめて大きく出す */
+.ui-nosol { margin: .6rem 0 1rem; padding: 1.3rem 1.5rem; border-radius: 18px;
+            border: 2px solid rgba(242, 103, 79, .55); background: rgba(242, 103, 79, .08); }
+.ui-nosol-h { display: flex; align-items: center; gap: .7rem; font-size: 1.6rem; font-weight: 800; line-height: 1.35; }
+.ui-nosol-h .ui-i { width: 2rem; height: 2rem; color: __ACCENT__; flex: 0 0 auto; }
+.ui-nosol-lead { margin: .5rem 0 0; font-size: 1.15rem; line-height: 1.7; }
+.ui-nosol-notes { margin: .7rem 0 0; padding-left: 1.2rem; font-size: 1rem; line-height: 1.7; opacity: .85; }
+.st-key-nosol_actions button { min-height: 4.2rem; border-radius: 16px; }
+.st-key-nosol_actions button p { font-size: 1.1rem; font-weight: 700; line-height: 1.4; }
+
 /* 朝・昼・夜の献立カード */
 .ui-meals { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .7rem; margin: .6rem 0 1rem; }
 .ui-meal { border: 1px solid rgba(128, 128, 128, .25); border-radius: 14px; padding: .9rem 1rem;
@@ -183,9 +193,9 @@ __ICON_RULES__
 /* 増減の1行（−大 −小［値］+小 +大）。ボタンは同じ幅、値の欄は約2.4倍の幅。スマホでも折り返さない */
 [class*="st-key-stepper_"] { flex-wrap: nowrap !important; }
 [class*="st-key-stepper_"] > [class*="st-key-dec_"], [class*="st-key-stepper_"] > [class*="st-key-inc_"] { flex: 1 1 0 !important; min-width: 0 !important; }
-[class*="st-key-stepper_"] > .st-key-budget_v, [class*="st-key-stepper_"] > .st-key-prep_v { flex: 2.4 1 0 !important; min-width: 0 !important; }
+[class*="st-key-stepper_"] > :has([data-testid="stNumberInput"]) { flex: 2.4 1 0 !important; min-width: 0 !important; }
 @media (max-width: 640px) {
-  .st-key-budget_v input, .st-key-prep_v input { font-size: 1.4rem !important; padding-right: 1.8rem !important; }
+  [class*="st-key-stepper_"] input { font-size: 1.4rem !important; padding-right: 1.8rem !important; }
   [class*="st-key-dec_"] button p, [class*="st-key-inc_"] button p { font-size: .85rem !important; }
 }
 [class*="st-key-dec_"] button, [class*="st-key-inc_"] button { min-height: 3.2rem; padding: .1rem .2rem;
@@ -208,19 +218,16 @@ __ICON_RULES__
     background: linear-gradient(100deg, #ff8a6b, __ACCENT__ 55%, #d9412c); }
 .st-key-confirm button p { font-size: 1.2rem; font-weight: 700; }
 
-/* 金額・時間の入力欄：大きな数字を中央に出し、単位は右に。内蔵の＋−矢印はボタンがあるので隠す */
-/* 2026-12-18：中くらいの画面幅で数字が欠けたため、画面幅に合わせて文字を小さくし、単位の余白も詰めた */
-.st-key-budget_v input, .st-key-prep_v input { font-size: clamp(1.25rem, 2.1vw, 2rem); font-weight: 800; text-align: center;
+/* 増減つきの数値入力（src/inputs.py の stepper。トップ・分析で共通）：大きな数字を中央に出し、単位は右に。
+   内蔵の＋−矢印はボタンがあるので隠す。単位の文字は stepper がその欄ごとに CSS で入れる。
+   2026-12-18：中くらいの画面幅で数字が欠けたため、画面幅に合わせて文字を小さくし、単位の余白も詰めた */
+[class*="st-key-stepper_"] input { font-size: clamp(1.25rem, 2.1vw, 2rem); font-weight: 800; text-align: center;
     padding: .5rem 1.9rem .5rem .3rem; height: auto; line-height: 1.2; min-width: 0; }
-.st-key-budget_v [data-testid="stNumberInputContainer"], .st-key-prep_v [data-testid="stNumberInputContainer"] {
-    position: relative; border-radius: 14px; }
-.st-key-budget_v [data-testid="stNumberInputContainer"]::after { content: "円"; }
-.st-key-prep_v [data-testid="stNumberInputContainer"]::after { content: "分"; }
-.st-key-budget_v [data-testid="stNumberInputContainer"]::after, .st-key-prep_v [data-testid="stNumberInputContainer"]::after {
+[class*="st-key-stepper_"] [data-testid="stNumberInputContainer"] { position: relative; border-radius: 14px; }
+[class*="st-key-stepper_"] [data-testid="stNumberInputContainer"]::after {
     position: absolute; right: .6rem; top: 50%; transform: translateY(-50%); font-size: 1rem; opacity: .75;
     pointer-events: none; }
-.st-key-budget_v [data-testid="stNumberInputStepUp"], .st-key-budget_v [data-testid="stNumberInputStepDown"],
-.st-key-prep_v [data-testid="stNumberInputStepUp"], .st-key-prep_v [data-testid="stNumberInputStepDown"] { display: none; }
+[class*="st-key-stepper_"] [data-testid="stNumberInputStepUp"], [class*="st-key-stepper_"] [data-testid="stNumberInputStepDown"] { display: none; }
 
 /* バナーの数字カード（アイコン付き）／目安カード（リッチ表示。左のカードと同じ高さにそろえる） */
 .ui-stats + .ui-hero-note { margin-top: .8rem; }
@@ -433,6 +440,17 @@ def feature_cards(items: list[tuple[str, str, str]]) -> None:
         for icon, t, sub in items
     )
     st.markdown(f'<div class="ui-feats">{cards}</div>', unsafe_allow_html=True)
+
+
+def no_solution_card(title: str, lead: str, notes: list[str] | None = None) -> None:
+    """解なしのときに出す大きなカード（見出し・説明・補足の箇条書き）。2026-12-18 追加。"""
+    notes_html = ("<ul class=\"ui-nosol-notes\">" + "".join(f"<li>{html.escape(n)}</li>" for n in notes) + "</ul>"
+                  if notes else "")
+    st.markdown(
+        f'<div class="ui-nosol"><div class="ui-nosol-h"><span class="ui-i ui-i-help"></span>{html.escape(title)}</div>'
+        f'<p class="ui-nosol-lead">{html.escape(lead)}</p>{notes_html}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 def result_banner(label: str, value: str, unit: str, sub: str) -> None:

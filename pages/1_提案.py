@@ -182,30 +182,58 @@ if cond.get("lam", 0) > 0:
 
 
 # ---------- 解なし：緩めるべき項目を示す ----------
+def _apply_fix(**changes) -> None:
+    """解なしのカードのボタンの処理：条件を書き換える（画面の再実行で自動的に計算し直される）。
+
+    トップの入力欄にも同じ値が出るよう、トップの入力欄の値（budget_v・prep_v）もそろえる。
+    """
+    new = dict(st.session_state["conditions"])
+    new.update(changes)
+    st.session_state["conditions"] = new
+    if "budget" in changes:
+        st.session_state["budget_v"] = changes["budget"]
+    if "max_prep" in changes:
+        st.session_state["prep_v"] = changes["max_prep"]
+
+
 def show_reason(reason: dict) -> None:
-    st.error("条件を満たす1日の組み合わせが見つかりませんでした。")
-    items = []
-    if reason.get("slot_empty"):
-        names = "・".join(ur.SLOT_LABELS[s] for s in reason["slot_empty"])
-        items.append(f"{names}の食事の候補がありません（目標エネルギーの配分に合う食事が0件）。"
-                     + ("" if ignore_nutrition else "「栄養は目安にする」をオンにすると、量に関係なく候補に入ります。"))
+    """解なしのとき：何を変えれば献立が出るかを、大きなカードと「その条件で計算し直す」ボタンで示す。
+
+    2026-12-18 変更（指摘「赤と黄色の帯が並んでいて分かりにくい」への対応）：以前は赤い帯1つと黄色い帯を
+    理由ごとに並べていた。1枚のカードにまとめ、直し方はボタンを押せばその条件で計算し直すようにした。
+    """
+    fixes = []  # (ボタンの文字, 変更する条件)
     if reason.get("budget") is not None:
-        items.append(f"予算を **{math.ceil(reason['budget']):,}円** 以上にすると、解が出ます。")
+        b = int(math.ceil(reason["budget"] / 10) * 10)  # トップの入力に合わせて10円単位に切り上げ
+        if b <= 5000:
+            fixes.append((f"予算を {b:,}円 にする（+{b - cond['budget']:,}円）", {"budget": b}))
     if reason.get("prep_time") is not None:
-        items.append(f"準備時間の上限を **{math.ceil(reason['prep_time'])}分** 以上にすると、解が出ます。")
-    if reason.get("nutrition"):
-        items.append("栄養の基準を外せば解が出ます。栄養の基準（目標エネルギーの範囲）が条件を厳しくしています。"
-                     "トップの「栄養は目安にする」をオンにすると、不足を費用に換算して案を出せます。")
+        g0, gs = min(config.PREP_GRID), config.PREP_GRID[1] - config.PREP_GRID[0]
+        t = int(g0 + math.ceil((math.ceil(reason["prep_time"]) - g0) / gs) * gs)  # トップと同じ15分刻みに切り上げ
+        if t <= max(config.PREP_GRID):
+            fixes.append((f"準備時間を {t}分 にする（+{t - cond['max_prep']}分）", {"max_prep": t}))
+    if (reason.get("nutrition") or reason.get("slot_empty")) and not ignore_nutrition:
+        fixes.append(("栄養は目安にする（不足は費用に換算）", {"ignore_nutrition": True}))
+
+    notes = []
     if reason.get("multiple_constraints"):
-        items.append("予算・準備時間・栄養のうち、複数の条件が同時に厳しいため、どれか1つを緩めるだけでは解が出ません。")
+        notes.append("予算・準備時間・栄養のうち複数の条件が同時に厳しいため、1つだけ変えても出ない場合があります。")
     if mode != "mix":
-        items.append(f"食事の種類を「{config.MEAL_MODES[mode]}」に限定しています。「組み合わせ」に戻すと解が出る場合があります。")
+        notes.append(f"食事の種類を「{config.MEAL_MODES[mode]}」に限定しています。「組み合わせ」にすると出る場合があります。")
     if skip_breakfast:
-        items.append("朝食なしでは昼・夜の2食で1日分をとるため、1食の量が多い料理が必要です。朝食ありに戻すと解が出る場合があります。")
+        notes.append("朝食なしでは昼・夜の2食で1日分をとるため、1食の量が多い料理が必要です。")
     if recent:
-        items.append("直近に選んだ料理を除外しています。除外をやめると解が出る場合があります。")
-    for t in items:
-        st.warning(t)
+        notes.append("直近に選んだ料理を候補から外しています。")
+
+    lead = ("次のどれか1つを押すと、その条件で計算し直します。" if fixes
+            else "トップに戻って、予算・準備時間・食事の種類などを見直してください。")
+    ui.no_solution_card("この条件では、1日の献立を組めませんでした", lead, notes)
+    if fixes:
+        with st.container(horizontal=True, gap="small", key="nosol_actions"):
+            for i, (label, ch) in enumerate(fixes):
+                st.button(label, key=f"nosol_fix_{i}", on_click=_apply_fix, kwargs=ch,
+                          type="primary" if i == 0 else "secondary", width="stretch",
+                          icon=":material/autorenew:")
 
 
 # ---------- 解あり：案の表示 ----------
@@ -442,8 +470,8 @@ if not res["feasible"]:
     show_reason(res["reason"])
     closest = res.get("closest", [])
     if closest:
-        ui.section("条件に最も近い候補", "utensils")
-        st.caption("条件を1つだけ少し広げると出る案です。どの条件がどれだけ足りないかを示します。")
+        ui.section("参考：条件を1つだけ広げたときの案", "utensils")
+        st.caption("上のボタンを押す前に、どんな献立になるかを確認できます。")
         for n_c, (kind, plan) in enumerate(closest):
             if kind == "budget":
                 over = plan["total_cost"] - cond["budget"]
