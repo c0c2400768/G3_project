@@ -15,7 +15,7 @@ ui.page_header("好き度の登録", "料理やジャンル、店舗を評価し
 user = st.session_state.get("user")
 if not db.is_available():
     st.warning("データベースに接続できないため、ログイン・好き度の登録はできません。")
-    st.page_link("app.py", label="トップへ")
+    st.page_link("home.py", label="トップへ")
     st.stop()
 
 if not user:
@@ -35,7 +35,7 @@ if not user:
             st.rerun()
         else:
             st.error(msg)
-    st.page_link("app.py", label="新規登録・トップへ")
+    st.page_link("home.py", label="新規登録・トップへ")
     st.stop()
 
 st.caption(f"ログイン中：{user}")
@@ -167,4 +167,4 @@ st.caption("料理別の評価を優先します。料理別が未評価なら�
 st.info("評価を提案に反映するには、トップの「好みの重視度」を0より大きくして、条件を確定してください。")
 b1, b2 = st.columns(2)
 b1.page_link("pages/1_提案.py", label="提案ページへ戻る")
-b2.page_link("app.py", label="トップへ")
+b2.page_link("home.py", label="トップへ")
