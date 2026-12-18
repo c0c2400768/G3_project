@@ -129,6 +129,19 @@ else:
         base = opt.optimize_topn(_slots(opt.filter_meal_mode(all_meals, "eatout")), cond["budget"], cond["max_prep"],
                                  opt_target, config.AUX_NUTRIENTS, n=1, shortfall=shortfall)
         res["eatout_cost"] = float(base["plans"][0]["total_cost"]) if base["feasible"] else None
+    # 解なしのとき：予算だけ／準備時間だけを、解が出る最小の値まで広げて1案ずつ探す（条件に最も近い候補）
+    if not res["feasible"]:
+        res["closest"] = []
+        r = res["reason"] or {}
+        for kind, limit in (("budget", r.get("budget")), ("prep", r.get("prep_time"))):
+            if limit is None:
+                continue
+            b = math.ceil(limit) if kind == "budget" else cond["budget"]
+            t = math.ceil(limit) if kind == "prep" else cond["max_prep"]
+            alt = opt.optimize_topn(slot, b, t, opt_target, config.AUX_NUTRIENTS, likes=likes,
+                                    lam=cond.get("lam", 0), n=1, shortfall=shortfall)
+            if alt["feasible"]:
+                res["closest"].append((kind, alt["plans"][0]))
     bar.progress(1.0, text="完了 100%")
     bar.empty()
     st.session_state["proposal"] = {"key": cache_key, "res": res}
@@ -176,12 +189,6 @@ def show_reason(reason: dict) -> None:
         items.append("直近に選んだ料理を除外しています。除外をやめると解が出る場合があります。")
     for t in items:
         st.warning(t)
-
-
-if not res["feasible"]:
-    show_reason(res["reason"])
-    st.page_link("app.py", label="条件を変更する")
-    st.stop()
 
 
 # ---------- 解あり：案の表示 ----------
@@ -281,7 +288,7 @@ def save_today(plan: dict) -> None:
     st.toast(msg, icon=":material/check_circle:" if ok else ":material/error:")
 
 
-def show_plan(plan: dict, n: int) -> None:
+def show_plan(plan: dict, n: int, compare: bool = True) -> None:
     sel = plan["selected"]
     totals = plan["totals"]
 
@@ -318,7 +325,8 @@ def show_plan(plan: dict, n: int) -> None:
         st.button("この案にする（今日の献立として記録）", key=f"choose_{n}", icon=":material/event_available:",
                   on_click=save_today, args=(plan,),
                   help=f"記録した料理は、トップで「直近の料理を除外」を選ぶと、翌日から{config.RECENT_DAYS}日間候補から外れます。")
-    show_savings(plan)
+    if compare:
+        show_savings(plan)
     show_ingredients(sel)
 
     # 自作レシピが含まれる場合：作成者と、栄養がAIの概算であることを示す
@@ -365,6 +373,26 @@ def show_plan(plan: dict, n: int) -> None:
         st.dataframe(detail, hide_index=True)
         st.caption("補助の栄養は食事摂取基準（2025年版・18〜29歳）で判定します（女性の鉄は判定しません）。自作レシピに未入力の項目があると「データなし」です。")
 
+
+if not res["feasible"]:
+    show_reason(res["reason"])
+    closest = res.get("closest", [])
+    if closest:
+        ui.section("条件に最も近い候補", "utensils")
+        st.caption("条件を1つだけ少し広げると出る案です。どの条件がどれだけ足りないかを示します。")
+        for n_c, (kind, plan) in enumerate(closest):
+            if kind == "budget":
+                over = plan["total_cost"] - cond["budget"]
+                st.warning(f"予算を **{over:,.0f}円** オーバーする案です（予算 {cond['budget']:,}円 → "
+                           f"この案 {plan['total_cost']:,.0f}円）。準備時間・栄養の条件は満たしています。")
+            else:
+                over = plan["totals"]["prep_min"] - cond["max_prep"]
+                st.warning(f"準備時間を **{over:.0f}分** オーバーする案です（上限 {cond['max_prep']}分 → "
+                           f"この案 {plan['totals']['prep_min']:.0f}分）。予算・栄養の条件は満たしています。")
+            show_plan(plan, 100 + n_c, compare=False)
+            st.divider()
+    st.page_link("app.py", label="条件を変更する")
+    st.stop()
 
 plans = res["plans"]
 # 結果の見出し。「目安」のときは並び順が費用順ではない（不足の換算額を含む）ので、見出しで明示する
