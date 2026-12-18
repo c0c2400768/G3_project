@@ -114,16 +114,19 @@ with st.container(border=True, key="analysis_card"):
     submitted = st.button("確認して分析する", type="primary", width="stretch", key="confirm",
                           icon=":material/analytics:")
 
-if submitted:
-    saved_params = {
-        "budget": int(budget_input), "prep": int(prep_input), "loss": float(loss_input),
-        "utility": int(utility_input), "shop": int(shop_input),
-    }
+current_params = {
+    "budget": int(budget_input), "prep": int(prep_input), "loss": float(loss_input),
+    "utility": int(utility_input), "shop": int(shop_input),
+}
+# 2026-12-18：以前は初めて開くと結果が空で、ボタンを押すまで何も出なかった。初回は今の入力（トップの条件）で計算する
+first_visit = not saved_params
+if submitted or first_visit:
+    saved_params = current_params
     st.session_state["analysis_params"] = saved_params
-
-if not saved_params:
-    st.info("分析条件を設定し、「確認して分析する」を押すと結果を表示します。")
-    st.stop()
+if first_visit:
+    st.caption("トップの条件で計算した結果です。上の条件を変えたら「確認して分析する」を押してください。")
+elif current_params != saved_params:
+    st.info("条件が変わっています。「確認して分析する」を押すと、下の結果に反映されます。", icon=":material/info:")
 
 budget = int(saved_params["budget"])
 prep = int(saved_params["prep"])
@@ -190,12 +193,20 @@ if baseline["feasible"]:
     else:
         st.caption(f"外食のみの最低費用は1日{cost:,.0f}円です。")
 if best["feasible"]:
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("最小コスト", f"{best['total_cost']:,.0f} 円")
-    m2.metric("準備時間", f"{best['selected']['prep_min'].sum():,.0f} 分", f"上限 {prep} 分")
-    m3.metric("食事の合計", f"{best['totals'].get('kcal', float('nan')):,.0f} kcal", f"目標 {energy:,} kcal")
-    m4.metric("外食のみとの差", f"{savings['per_day']:,.0f} 円/日" if savings["feasible"] else "比較できません",
-              f"1か月 約{savings['per_month']:,.0f}円" if savings["feasible"] else None)
+    # 2026-12-18：st.metric の変化量欄は矢印付きで「目標に届かないのに上向きの緑矢印」に見えたため、ui.stat_cards にした
+    _kcal = best["totals"].get("kcal", float("nan"))
+    if savings["feasible"]:
+        _d = savings["per_day"]
+        _save = (f"外食だけより{'安い' if _d >= 0 else '高い'}（1日）", f"{abs(_d):,.0f}円",
+                 f"1か月で約{abs(savings['per_month']):,.0f}円", "good" if _d >= 0 else "bad")
+    else:
+        _save = ("外食だけの場合との差", "比較できません", "")
+    ui.stat_cards([
+        ("1日の最小コスト", f"{best['total_cost']:,.0f}円", ""),
+        ("準備時間", f"{best['selected']['prep_min'].sum():,.0f}分", f"上限 {prep}分"),
+        ("食事の合計", f"{_kcal:,.0f} kcal", f"目標 {energy:,} kcal の {_kcal / energy:.0%}"),
+        _save,
+    ])
     if eo_relaxed is not None:
         # 予算を外しても外食だけでは栄養の基準を満たせないとき（王さんの「予算を外した外食のみ」でも解なし）
         st.info(
@@ -334,6 +345,10 @@ try:
               "外食のみより安くなり始める上限": "外食より安くなる時間",
               "組み合わせが入れ替わる上限": "献立が変わる時間"}
     break_even_fig.for_each_trace(lambda t: t.update(name=_names.get(t.name, t.name)))
+    _front = [t for t in break_even_fig.data if t.name == "外食より安くなる時間"]
+    if _front:
+        _front[0].marker.size = 18
+        break_even_fig.data = tuple(t for t in break_even_fig.data if t.name != "外食より安くなる時間") + tuple(_front)
     break_even_fig.update_layout(xaxis_title="1日に使える準備時間（分）", yaxis_title="1日の食費（円）")
     if switches["crossover_prep"] is not None:
         # 外食より安くなる範囲を緑で塗る
@@ -386,7 +401,18 @@ try:
                                    same_prep_limit=True)
     if grid["saving_per_day"].notna().any():
         heatmap_value = "saving_per_day"
-        st.caption("色は、外食のみ（同じ準備時間の上限で組んだもの）と比べた1日あたりの差額です。プラスは節約、マイナスは費用増を示します。灰色は条件を満たす案がないセルです。カーソルを合わせると金額と自炊の食数を確認できます。")
+        # 2026-12-18：何を読み取ればよいかを、計算結果から1文で示す
+        _worst = grid[grid["loss_rate"] == grid["loss_rate"].max()]
+        _ok = _worst[_worst["saving_per_day"] > 0].sort_values("max_prep_min")
+        _best = grid.loc[grid["saving_per_day"].idxmax()]
+        _msg = (f"食材を使い切れない割合が多いほど、節約額は小さくなります。"
+                f"最も節約できるのは割合{_best['loss_rate']:.0%}・準備時間{int(_best['max_prep_min'])}分のとき（1日約{_best['saving_per_day']:,.0f}円）です。")
+        if not _ok.empty:
+            _msg += (f"割合が{_worst['loss_rate'].iloc[0]:.0%}と多くても、準備時間が{int(_ok['max_prep_min'].iloc[0])}分以上あれば"
+                     f"外食だけより安くなります。")
+        st.markdown(f"**{_msg}**")
+        st.caption("色は、外食のみ（同じ準備時間の上限で組んだもの）と比べた1日あたりの差額です。濃いほど節約できます。"
+                   "灰色は条件を満たす案がないセルです。カーソルを合わせると金額と自炊の食数を確認できます。")
     else:
         # With no feasible eatout-only baseline, savings cannot be defined.
         # Show the best feasible daily cost so the cooked plans remain useful.

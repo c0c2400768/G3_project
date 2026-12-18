@@ -43,26 +43,28 @@ if st.session_state.pop("recipe_registered", False):
     st.success("登録しました。")
 
 with st.form("add_recipe"):
-    name = st.text_input(f"料理名（{ur.NAME_MAX}文字まで）", max_chars=ur.NAME_MAX, key="f_name")
+    # 2026-12-18：必須の欄が分かるよう、見出しに「＊」を付けた（＊は必須）
+    st.caption("＊は必須です。")
+    name = st.text_input(f"料理名＊（{ur.NAME_MAX}文字まで）", max_chars=ur.NAME_MAX, key="f_name")
     description = st.text_area(f"材料と量（{ur.DESC_MAX}文字まで）", max_chars=ur.DESC_MAX, key="f_description",
                                placeholder="例：卵2個、ごはん200g、しょう油小さじ1")
     c1, c2 = st.columns(2)
-    cost = c1.number_input("費用（円/1食）", min_value=0.0, max_value=float(ur.RANGES["cost_yen"][1]),
+    cost = c1.number_input("費用＊（円/1食）", min_value=0.0, max_value=float(ur.RANGES["cost_yen"][1]),
                            step=10.0, value=None, key="f_cost_yen")
-    prep = c2.number_input("準備時間（分）", min_value=0.0, max_value=float(ur.RANGES["prep_min"][1]),
+    prep = c2.number_input("準備時間＊（分）", min_value=0.0, max_value=float(ur.RANGES["prep_min"][1]),
                            step=5.0, value=None, key="f_prep_min")
-    allowed = st.multiselect("食べる時間帯", list(ur.SLOTS), default=list(ur.SLOTS),
+    allowed = st.multiselect("食べる時間帯＊", list(ur.SLOTS), default=list(ur.SLOTS),
                              format_func=ur.SLOT_LABELS.get)
 
     st.markdown("**栄養（1食分）**")
     if st.session_state.get("ai_estimated"):
         st.warning("AIの概算が入っています。実際の値と異なることがあるため、確認・修正してから登録してください。")
     n1, n2 = st.columns(2)
-    kcal = n1.number_input("エネルギー（kcal）", min_value=0.0, step=10.0, value=None, key="f_kcal")
-    protein = n2.number_input("たんぱく質（g）", min_value=0.0, step=1.0, value=None, key="f_protein_g")
+    kcal = n1.number_input("エネルギー＊（kcal）", min_value=0.0, step=10.0, value=None, key="f_kcal")
+    protein = n2.number_input("たんぱく質＊（g）", min_value=0.0, step=1.0, value=None, key="f_protein_g")
     n3, n4 = st.columns(2)
-    fat = n3.number_input("脂質（g）", min_value=0.0, step=1.0, value=None, key="f_fat_g")
-    carb = n4.number_input("炭水化物（g）", min_value=0.0, step=1.0, value=None, key="f_carb_g")
+    fat = n3.number_input("脂質＊（g）", min_value=0.0, step=1.0, value=None, key="f_fat_g")
+    carb = n4.number_input("炭水化物＊（g）", min_value=0.0, step=1.0, value=None, key="f_carb_g")
     with st.expander("補助栄養（任意）"):
         a1, a2 = st.columns(2)
         fiber = a1.number_input("食物繊維（g）", min_value=0.0, step=0.5, value=None, key="f_fiber_g")
@@ -76,8 +78,9 @@ with st.form("add_recipe"):
     b1, b2 = st.columns(2)
     estimate_clicked = b1.form_submit_button(
         f"栄養をAIで概算する（残り{gemini.calls_left()}回）", disabled=not gemini.is_available(),
+        icon=":material/auto_awesome:", width="stretch",
     )
-    submitted = b2.form_submit_button("登録する", type="primary")
+    submitted = b2.form_submit_button("登録する", type="primary", icon=":material/add:", width="stretch")
 
 # ---------- AI概算 ----------
 if estimate_clicked:
@@ -108,11 +111,11 @@ if submitted:
     warn = ur.consistency_warning(fields) if not errors else None
     blockers = ur.publish_blockers(fields) if (make_public and not errors) else []
     if errors:
-        for e in errors:
-            st.error(e)
+        # 2026-12-18：以前はエラーごとに赤い帯が縦に並んでいた（7本など）。1つの枠に箇条書きでまとめる
+        st.error("入力を確認してください。\n\n" + "\n".join(f"- {e}" for e in errors), icon=":material/error:")
     elif blockers:
-        for b in blockers:
-            st.error(b)
+        st.error("公開するには、次の点を直してください。\n\n" + "\n".join(f"- {b}" for b in blockers),
+                 icon=":material/error:")
         st.info("公開しない設定にするか、値を直してから登録してください。")
     else:
         if warn:

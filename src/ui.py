@@ -126,7 +126,9 @@ __ICON_RULES__
 .ui-pv-note { margin: .8rem 0 0; padding-top: .7rem; border-top: 1px solid rgba(128, 128, 128, .25);
               font-size: .78rem; line-height: 1.6; opacity: .75; }
 .ui-feats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; margin: .4rem 0 1.2rem; }
-.ui-feat { display: flex; gap: .7rem; align-items: center; border: 1px solid rgba(128, 128, 128, .25);
+/* 2026-12-18：枠付きのカードは押せるボタンに見えるという指摘を受け、枠なしの一覧にした */
+.ui-feats-title { font-size: .9rem; font-weight: 700; opacity: .7; margin: .8rem 0 0; }
+.ui-feat { display: flex; gap: .7rem; align-items: center; border: 0; padding-left: 0 !important;
            border-radius: 12px; padding: .7rem .9rem; }
 .ui-feat .ui-i { width: 1.4rem; height: 1.4rem; color: __ACCENT__; flex: 0 0 auto; }
 .ui-feat b { display: block; font-size: .9rem; }
@@ -151,6 +153,29 @@ __ICON_RULES__
 .ui-nosol-notes { margin: .7rem 0 0; padding-left: 1.2rem; font-size: 1rem; line-height: 1.7; opacity: .85; }
 .st-key-nosol_actions button { min-height: 4.2rem; border-radius: 16px; }
 .st-key-nosol_actions button p { font-size: 1.1rem; font-weight: 700; line-height: 1.4; }
+
+/* バナー内の使い方の流れ（2026-12-18）。カード（箱）にすると押せそうに見えるため、文字と矢印だけで示す */
+.ui-steps { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin-top: .9rem;
+            font-size: 1.05rem; font-weight: 700; color: #fff; }
+.ui-steps .ui-step { display: inline-flex; align-items: center; gap: .45rem; }
+.ui-steps .ui-step-n { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem;
+            border-radius: 50%; background: rgba(255, 255, 255, .16); font-size: .9rem; }
+.ui-steps .ui-step-arrow { opacity: .55; font-weight: 400; }
+
+/* 数値カード（2026-12-18）。st.metric の「変化量」欄は矢印が付き、意味が逆に見えることがあったため、
+   補足は矢印なしの小さな文字で出す。tone="good" は緑、"bad" は赤の文字 */
+.ui-sc { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .7rem; margin: .4rem 0 .8rem; }
+.ui-sc-card { background: rgba(128, 128, 128, .10); border: 1px solid rgba(128, 128, 128, .3); border-radius: 14px;
+              padding: .9rem 1.1rem; }
+.ui-sc-l { font-size: 1rem; font-weight: 700; opacity: .85; }
+.ui-sc-v { font-size: 2rem; font-weight: 800; line-height: 1.25; }
+.ui-sc-s { font-size: .95rem; opacity: .8; margin-top: .15rem; }
+.ui-sc-good .ui-sc-v { color: #1baf7a; }
+.ui-sc-bad .ui-sc-v { color: #e34948; }
+
+/* 朝食なしの枠（料理ではないので、薄く小さく出す） */
+.ui-meal-skip { opacity: .55; border-style: dashed !important; justify-content: center; }
+.ui-meal-skip .ui-meal-name { font-size: 1rem; font-weight: 600; }
 
 /* 朝・昼・夜の献立カード */
 .ui-meals { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .7rem; margin: .6rem 0 1rem; }
@@ -260,6 +285,12 @@ __ICON_RULES__
    残るため（評価で指摘）、中身の高さにした。画面を下に動かしても見えるよう、上に貼り付ける */
 @media (min-width: 1101px) {
   [data-testid="stColumn"]:has(.ui-rich) { position: sticky; top: 4rem; align-self: flex-start; }
+}
+/* 分析ページの入力（左右2列）も、1100px以下では縦に並べる（2026-12-18。狭い幅でボタンや数字が欠けたため） */
+@media (max-width: 1100px) {
+  .st-key-analysis_card [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; }
+  .st-key-analysis_card [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+      flex: 1 1 100% !important; width: 100% !important; min-width: 100% !important; }
 }
 /* 画面幅が1100px以下（サイドバーを開いたノートPC・タブレット）では、条件カードと目安カードを縦に並べる。
    Streamlit の列は640px未満でしか縦に並ばず、その間の幅では数字が欠けていた */
@@ -404,7 +435,8 @@ def hero_stats(title: str, subtitle: str, stats: list[tuple], note: str | None =
     )
 
 
-def preview_card(kcal: int, slot_kcal: list[tuple[str, int]], per_meal: int, note: str, rich: bool = False) -> None:
+def preview_card(kcal: int, slot_kcal: list[tuple[str, int]], per_meal: int, note: str, rich: bool = False,
+                 budget_label: str = "1食あたりの予算") -> None:
     """入力しながら見える目安（目標kcal・朝昼夜のkcal・1食あたりの予算）。rich=True でアイコン付き。"""
     if rich:
         icons = ["soup", "bell", "moon"]  # 朝・昼・夜
@@ -417,7 +449,7 @@ def preview_card(kcal: int, slot_kcal: list[tuple[str, int]], per_meal: int, not
             f'<div class="ui-tint ui-rich"><div class="ui-pv-head"><span class="ui-pv-badge"><span class="ui-i ui-i-flame"></span></span>'
             f'<div class="ui-pv-k">{kcal:,}<span>kcal / 日の目標</span></div></div>'
             f'<div class="ui-pv-slots">{slots}</div>'
-            f'<div class="ui-pv-row"><span class="ui-pv-lab"><span class="ui-i ui-i-utensils"></span>1食あたりの予算</span>'
+            f'<div class="ui-pv-row"><span class="ui-pv-lab"><span class="ui-i ui-i-utensils"></span>{html.escape(budget_label)}</span>'
             f'<b>{per_meal:,}円</b></div><p class="ui-pv-note">{html.escape(note)}</p></div>',
             unsafe_allow_html=True,
         )
@@ -432,6 +464,43 @@ def preview_card(kcal: int, slot_kcal: list[tuple[str, int]], per_meal: int, not
     )
 
 
+def hero_steps(title: str, subtitle: str, steps: list[str]) -> None:
+    """トップのバナー：見出し・説明と、使い方の流れ（① → ② → ③）。2026-12-18 追加。
+
+    以前は数字カード（hero_stats）で手順を出していたが、箱がボタンに見えて押せそうだったため、文字と矢印だけにした。
+    """
+    parts = []
+    for i, t in enumerate(steps, 1):
+        if i > 1:
+            parts.append('<span class="ui-step-arrow">→</span>')
+        parts.append(f'<span class="ui-step"><span class="ui-step-n">{i}</span>{html.escape(t)}</span>')
+    st.markdown(
+        f'<div class="ui-hero ui-hero-compact"><div class="ui-hero-body"><div class="ui-hero-title">'
+        f'<span class="ui-badge"><span class="ui-i ui-i-utensils"></span></span>'
+        f'<div class="ui-hero-h" role="heading" aria-level="1">{html.escape(title)}</div></div>'
+        f'<div class="ui-hero-bar"></div><p class="ui-hero-sub">{html.escape(subtitle)}</p>'
+        f'<div class="ui-steps">{"".join(parts)}</div></div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def stat_cards(items: list[tuple]) -> None:
+    """数値カードの列。items は (見出し, 値, 補足[, tone]) のリスト。tone は "good"（緑）/"bad"（赤）/None。
+
+    2026-12-18 追加：st.metric の変化量欄（矢印付き）で補足を出すと、「目標に届いていないのに上向きの緑矢印」の
+    ように意味が逆に見えたため、補足は矢印なしの文字で出すようにした。
+    """
+    cards = []
+    for it in items:
+        label, value, sub, *rest = it
+        tone = rest[0] if rest else None
+        cls = f"ui-sc-card ui-sc-{tone}" if tone else "ui-sc-card"
+        sub_html = f'<div class="ui-sc-s">{html.escape(sub)}</div>' if sub else ""
+        cards.append(f'<div class="{cls}"><div class="ui-sc-l">{html.escape(label)}</div>'
+                     f'<div class="ui-sc-v">{html.escape(value)}</div>{sub_html}</div>')
+    st.markdown(f'<div class="ui-sc">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+
 def feature_cards(items: list[tuple[str, str, str]]) -> None:
     """機能の案内カード。items は (アイコン名, 見出し, 補足) のリスト。"""
     cards = "".join(
@@ -439,7 +508,8 @@ def feature_cards(items: list[tuple[str, str, str]]) -> None:
         f'<div><b>{html.escape(t)}</b><span class="s">{html.escape(sub)}</span></div></div>'
         for icon, t, sub in items
     )
-    st.markdown(f'<div class="ui-feats">{cards}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="ui-feats-title">このアプリでできること</div><div class="ui-feats">{cards}</div>',
+                unsafe_allow_html=True)
 
 
 def no_solution_card(title: str, lead: str, notes: list[str] | None = None) -> None:
@@ -470,17 +540,22 @@ _CHIP_CLASS = {"自炊": "ui-chip-cook", "外食": "ui-chip-out"}
 
 def meal_cards(meals: list[dict]) -> None:
     """朝・昼・夜の献立カード。meals は slot, type, name, cost, prep, kcal（任意で est＝推定バッジの文字）を持つ dict のリスト。"""
-    cards = "".join(
-        f'<div class="ui-meal"><div class="ui-meal-top"><span class="ui-meal-slot">{html.escape(m["slot"])}</span>'
-        f'<span><span class="ui-chip {_CHIP_CLASS.get(m["type"], "ui-chip-none")}">{html.escape(m["type"])}</span>'
-        # 推定バッジ（est が空でなければ、外食／自炊のチップの右に付ける）
-        + (f'<span class="ui-chip ui-chip-est">{html.escape(m["est"])}</span>' if m.get("est") else "")
-        + '</span></div>'
-        f'<div class="ui-meal-name">{html.escape(m["name"])}</div>'
-        f'<div class="ui-meal-meta"><span><b>{m["cost"]:,.0f}</b>円</span><span><b>{m["prep"]:.0f}</b>分</span>'
-        f'<span><b>{m["kcal"]:,.0f}</b> kcal</span></div></div>'
-        for m in meals
-    )
+    def _card(m: dict) -> str:
+        if m.get("skip"):  # 朝食なし（料理ではない）：費用・時間・kcal の 0 は出さない
+            return (f'<div class="ui-meal ui-meal-skip"><div class="ui-meal-top"><span class="ui-meal-slot">'
+                    f'{html.escape(m["slot"])}</span></div><div class="ui-meal-name">食べない（朝食なし）</div></div>')
+        return (
+            f'<div class="ui-meal"><div class="ui-meal-top"><span class="ui-meal-slot">{html.escape(m["slot"])}</span>'
+            f'<span><span class="ui-chip {_CHIP_CLASS.get(m["type"], "ui-chip-none")}">{html.escape(m["type"])}</span>'
+            # 推定バッジ（est が空でなければ、外食／自炊のチップの右に付ける）
+            + (f'<span class="ui-chip ui-chip-est">{html.escape(m["est"])}</span>' if m.get("est") else "")
+            + '</span></div>'
+            f'<div class="ui-meal-name">{html.escape(m["name"])}</div>'
+            f'<div class="ui-meal-meta"><span><b>{m["cost"]:,.0f}</b>円</span><span><b>{m["prep"]:.0f}</b>分</span>'
+            f'<span><b>{m["kcal"]:,.0f}</b> kcal</span></div></div>'
+        )
+
+    cards = "".join(_card(m) for m in meals)
     st.markdown(f'<div class="ui-meals">{cards}</div>', unsafe_allow_html=True)
 
 

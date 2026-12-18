@@ -55,11 +55,11 @@ logged_in = bool(st.session_state["user"])
 # ---------- バナー（このアプリで分かること） ----------
 # 2026-12-18 変更：以前は「外食のみ 1,170円／最適 763円／節約 約12,000円」という例の数字を出していたが、
 # 自分の結果（節約額）に見えて紛らわしいという指摘を受け、使い方の3ステップに置き換えた
-ui.hero_stats(
+# 2026-12-18：手順を箱（カード）で出すと押せそうに見えるため、文字と矢印の流れにした
+ui.hero_steps(
     "今日の1日、外食と自炊をどう組む？",
     "予算・準備時間・栄養の条件から、費用がいちばん安い朝・昼・夜の組み合わせを提案します。",
-    [("STEP 1", "下で条件を入れる", False, "sliders"), ("STEP 2", "安い順に5案を見る", True, "list"),
-     ("STEP 3", "外食だけの場合と比べる", False, "coins")],
+    ["下で条件を入れる", "安い順に5案を見る", "外食だけの場合と比べる"],
 )
 
 # ---------- 入力の範囲と刻み ----------
@@ -132,11 +132,16 @@ with left:
         max_prep = stepper("prep_v", "1日の準備時間の上限", "clock", PREP_MIN, PREP_MAX, PREP_STEP, PREP_BUTTONS, unit="分",
                            help="自炊の買い物・調理・片付けと、外食の移動・待ち時間を合わせた1日の合計の上限")
         with st.expander("詳細設定（好み・自作レシピ）", icon=":material/settings:"):
-            lam = st.slider(
-                "好みの重視度", min_value=0, max_value=200, step=10, value=prev.get("lam", 0),
-                disabled=not logged_in,
-                help="0 は費用だけで選びます。大きいほど、好き度が高い食事を選びやすくなります（ログイン時のみ）。",
-            )
+            # 2026-12-18：以前は 0〜200 の数値のスライダーで、数値の意味が分かりにくかったため3段階にした
+            _lam_prev = prev.get("lam", 0)
+            _lam_default = min(config.LIKE_LEVELS, key=lambda k: abs(config.LIKE_LEVELS[k] - _lam_prev))
+            lam_label = st.segmented_control(
+                "好みの反映", list(config.LIKE_LEVELS), default=_lam_default, key="lam_sel",
+                disabled=not logged_in, width="stretch",
+                help="好み登録ページで付けた好き度を、どれくらい献立選びに反映するか（ログイン時のみ）。"
+                     "「好みを重視」にすると、少し高くても好きな料理を選びます。",
+            ) or _lam_default
+            lam = config.LIKE_LEVELS[lam_label]
             # 2026-11-27 追加：提案ページの「この案にする」で記録した料理を、直近の日数ぶん候補から外す
             avoid_recent = st.checkbox(
                 f"直近{config.RECENT_DAYS}日に選んだ料理を候補から外す", value=prev.get("avoid_recent", False),
@@ -158,9 +163,13 @@ with right:
         # 朝・昼・夜の目安kcal。朝食なしなら朝は0で、昼・夜に配分し直した値を出す
         [(SLOT_NAMES[s] + ("（なし）" if skip_breakfast and s == "morning" else ""), round(kcal * r))
          for s, r in (config.SLOT_RATIO_NO_BREAKFAST if skip_breakfast else config.SLOT_RATIO).items()],
-        round(budget / (2 if skip_breakfast else 3)),  # 1食あたりの予算（朝食なしなら2食で割る）
-        "準備時間が短いほど、自炊が選べず費用が上がります。目標エネルギーは食事摂取基準（2025年版）の推定エネルギー必要量です。",
+        # 2026-12-18：以前は予算を3等分した「1食あたりの予算」を出していたが、最適化は1日の合計で予算を見ており
+        # 1食ごとの上限はないため、1日の予算として出す
+        int(budget),
+        "予算は朝・昼・夜の合計で見ます（1食ごとの上限はありません）。準備時間が短いほど自炊が選べず、費用が上がります。"
+        "目標エネルギーは食事摂取基準（2025年版）の推定エネルギー必要量です。",
         rich=True,
+        budget_label="1日の予算（" + ("2食" if skip_breakfast else "3食") + "の合計）",
     )
 
 submitted = st.button("確定して提案する", type="primary", icon=":material/auto_awesome:", width="stretch", key="confirm")

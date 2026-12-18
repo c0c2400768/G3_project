@@ -175,8 +175,10 @@ if (cond.get("use_own") or cond.get("use_public")) and not recipe_rows:
     st.info("自作レシピを候補に含める設定ですが、読み込めたレシピはありませんでした。")
 if cond.get("lam", 0) > 0:
     if likes:
-        st.caption(f"好みの重視度 {cond['lam']}：評価額 ＝ 総コスト − {cond['lam']}×(好き度−3の合計)。"
-                   "料理別の評価を優先し、未評価ならジャンル・店舗の登録済み評価（両方あれば平均）を使います。すべて未評価なら3です。")
+        # 2026-12-18：以前は計算式（評価額 ＝ 総コスト − λ×…）を出していたが、利用者には不要なので言葉で説明する
+        st.caption(f"好みを反映しています（重視度：{config.LIKE_LEVEL_NAME.get(cond['lam'], cond['lam'])}）。"
+                   "好き度の高い料理ほど、少し高くても選ばれやすくなります。"
+                   "料理ごとの評価を優先し、未評価の料理はジャンル・店舗の評価を使います。")
     else:
         st.info("好き度が未登録のため、好みは反映されていません。")
 
@@ -214,26 +216,31 @@ def show_reason(reason: dict) -> None:
             fixes.append((f"準備時間を {t}分 にする（+{t - cond['max_prep']}分）", {"max_prep": t}))
     if (reason.get("nutrition") or reason.get("slot_empty")) and not ignore_nutrition:
         fixes.append(("栄養は目安にする（不足は費用に換算）", {"ignore_nutrition": True}))
+    # 2026-12-18：以前は文章で案内するだけだった項目も、押せば計算し直せるボタンにした
+    if mode != "mix":
+        fixes.append((f"食事の種類を「組み合わせ」にする（今は{config.MEAL_MODES[mode]}）", {"meal_mode": "mix"}))
+    if skip_breakfast:
+        fixes.append(("朝食ありに戻す（3食で1日分）", {"skip_breakfast": False}))
+    if recent:
+        fixes.append(("直近に選んだ料理も候補に戻す", {"avoid_recent": False}))
 
     notes = []
     if reason.get("multiple_constraints"):
         notes.append("予算・準備時間・栄養のうち複数の条件が同時に厳しいため、1つだけ変えても出ない場合があります。")
-    if mode != "mix":
-        notes.append(f"食事の種類を「{config.MEAL_MODES[mode]}」に限定しています。「組み合わせ」にすると出る場合があります。")
     if skip_breakfast:
         notes.append("朝食なしでは昼・夜の2食で1日分をとるため、1食の量が多い料理が必要です。")
-    if recent:
-        notes.append("直近に選んだ料理を候補から外しています。")
 
     lead = ("次のどれか1つを押すと、その条件で計算し直します。" if fixes
             else "トップに戻って、予算・準備時間・食事の種類などを見直してください。")
     ui.no_solution_card("この条件では、1日の献立を組めませんでした", lead, notes)
     if fixes:
-        with st.container(horizontal=True, gap="small", key="nosol_actions"):
-            for i, (label, ch) in enumerate(fixes):
-                st.button(label, key=f"nosol_fix_{i}", on_click=_apply_fix, kwargs=ch,
-                          type="primary" if i == 0 else "secondary", width="stretch",
-                          icon=":material/autorenew:")
+        with st.container(key="nosol_actions"):
+            for row in range(0, len(fixes), 2):
+                cols = st.columns(2, gap="small")
+                for col, (i, (label, ch)) in zip(cols, list(enumerate(fixes))[row:row + 2]):
+                    col.button(label, key=f"nosol_fix_{i}", on_click=_apply_fix, kwargs=ch,
+                               type="primary" if i == 0 else "secondary", width="stretch",
+                               icon=":material/autorenew:")
 
 
 # ---------- 解あり：案の表示 ----------
@@ -307,12 +314,17 @@ def show_savings(plan: dict) -> None:
     diff = eo - plan["total_cost"]
     word = "安い" if diff >= 0 else "高い"
     ui.section("外食だけの場合との比較", "wallet")
-    c1, c2, c3 = st.columns(3)
     if eo > cond["budget"]:
         st.info(f"外食のみの最低費用は1日{eo:,.0f}円です。予算を{eo-cond['budget']:,.0f}円超えるため、比較用の参考額です。")
-    c1.metric("外食のみ（1日）", f"{eo:,.0f}円")
-    c2.metric(f"1週間（7日）", f"{abs(diff) * 7:,.0f}円", f"{word}", delta_color="normal" if diff >= 0 else "inverse")
-    c3.metric(f"1か月（30日）", f"{abs(diff) * 30:,.0f}円", f"{word}", delta_color="normal" if diff >= 0 else "inverse")
+    # 2026-12-18：以前は「1週間（7日）3,449円 ↑安い」と出ており、週の食費に見えた。節約額（または増える額）と明記する
+    gain = "節約できる額" if diff >= 0 else "高くなる額"
+    tone = "good" if diff >= 0 else "bad"
+    ui.stat_cards([
+        ("外食だけの場合（1日）", f"{eo:,.0f}円", f"この案は {plan['total_cost']:,.0f}円"),
+        (f"1日あたり{gain}", f"{abs(diff):,.0f}円", "外食だけの場合との差", tone),
+        (f"1週間で{gain}", f"{abs(diff) * 7:,.0f}円", "毎日この案にした場合", tone),
+        (f"1か月で{gain}", f"{abs(diff) * 30:,.0f}円", "30日続けた場合", tone),
+    ])
     # 比べる相手の説明。「目安」のときは外食のみも栄養を条件にせず、同じ換算で選んでいる
     cond_txt = ("同じ準備時間で、栄養の不足を同じ換算で評価して組んだ外食のみ" if ignore_nutrition
                 else "同じ準備時間・栄養の条件で組んだ最小コストの外食のみ")
@@ -333,6 +345,14 @@ def save_today(plan: dict) -> None:
              for _, r in plan["selected"].iterrows() if r["type"] != opt.SKIP_TYPE]
     ok, msg = db.save_history(user, today, meals)
     st.toast(msg, icon=":material/check_circle:" if ok else ":material/error:")
+    if ok:
+        # 2026-12-18：トーストは数秒で消えて「押せたか」分からないため、記録した案を覚えてボタンの表示を変える
+        st.session_state["recorded_plan"] = (str(today), user, _plan_key(plan))
+
+
+def _plan_key(plan: dict) -> tuple:
+    """案を見分けるための値（朝・昼・夜の recipe_id）。"""
+    return tuple(plan["selected"]["recipe_id"].astype(str))
 
 
 def off_nutrients(totals: dict) -> list[str]:
@@ -360,14 +380,17 @@ def show_why(plan: dict, n: int) -> None:
     vs1 = f"案1より{abs(diff):,.0f}円{'高い' if diff >= 0 else '安い'}"
     if ignore_nutrition:
         rank = ("費用に栄養の不足の換算額を足した評価が、最も小さい案です。" if n == 0 else
-                f"案1の次に評価（費用＋不足の換算額）がよい案です（{vs1}）。それまでの案と2食以上違います。")
+                f"案1の次に評価（費用＋不足の換算額）がよい案です（{vs1}）。上の案とは献立が2食以上違います。")
     elif cond.get("lam", 0) > 0 and likes:  # 好き度が未登録なら好みは効かないので、安い順の説明にする
-        rank = (f"好みを反映した評価額（総コスト − {cond['lam']}×好き度の差の合計）が最も小さい案です。" if n == 0 else
-                f"好みを反映した評価額が案1の次に小さい案です（{vs1}）。それまでの案と2食以上違います。")
-        rank += f"この案の好き度の差の合計は {plan.get('like_sum', 0):+.0f} です（普通＝3との差）。"
+        rank = ("費用と好き度をあわせて、最もおすすめの案です（好きな料理ほど選ばれやすくしています）。" if n == 0 else
+                f"費用と好き度をあわせて、案1の次におすすめの案です（{vs1}）。上の案とは献立が2食以上違います。")
+        ls = plan.get("like_sum", 0)
+        rank += (f"好きな料理が多い献立です（好き度が普通より合計 {ls:+.0f}）。" if ls > 0 else
+                 "好き度は普通（未評価を含む）の料理が中心です。" if ls == 0 else
+                 f"好き度が普通より低めの料理を含みます（合計 {ls:+.0f}）。")
     else:
         rank = ("予算・準備時間・栄養の条件をすべて満たす組み合わせの中で、最も安い案です。" if n == 0 else
-                f"それまでの案と2食以上違う組み合わせの中で最も安い案です（{vs1}）。")
+                f"上の案とは献立が2食以上違う中で、最も安い案です（{vs1}）。")
     room = (f"予算まで残り **{cond['budget'] - plan['total_cost']:,.0f}円**、"
             f"準備時間は上限まで残り **{cond['max_prep'] - plan['totals']['prep_min']:.0f}分** です。")
     ui.section("この案を出した理由", "check")
@@ -402,7 +425,8 @@ def show_plan(plan: dict, n: int, compare: bool = True) -> None:
     labels = [est_label(r) for _, r in sel.iterrows()]  # 3食それぞれの推定バッジ
     ui.meal_cards([
         {"slot": ui_slot(r["slot"]), "type": r["type"], "name": r["name"],
-         "cost": r["cost_yen"], "prep": r["prep_min"], "kcal": r["kcal"], "est": lab}
+         "cost": r["cost_yen"], "prep": r["prep_min"], "kcal": r["kcal"], "est": lab,
+         "skip": r["type"] == opt.SKIP_TYPE}
         for (_, r), lab in zip(sel.iterrows(), labels)
     ])
     if "栄養推定" in labels:
@@ -411,9 +435,17 @@ def show_plan(plan: dict, n: int, compare: bool = True) -> None:
         st.caption("「AI概算」の自作レシピは、栄養をAI（Gemini）で概算した値です。実際の値と異なることがあります。")
     # ログイン中だけ、この案を今日の献立として記録できる（直近の献立の除外に使う）
     if user:
-        st.button("この案にする（今日の献立として記録）", key=f"choose_{n}", icon=":material/event_available:",
-                  on_click=save_today, args=(plan,),
-                  help=f"記録した料理は、トップで「直近の料理を除外」を選ぶと、翌日から{config.RECENT_DAYS}日間候補から外れます。")
+        recorded = st.session_state.get("recorded_plan") == (str(today), user, _plan_key(plan))
+        if recorded:
+            st.button("今日の献立として記録済み", key=f"choose_{n}", icon=":material/check_circle:", disabled=True)
+        else:
+            st.button("この案にする（今日の献立として記録）", key=f"choose_{n}", icon=":material/event_available:",
+                      on_click=save_today, args=(plan,), type="primary",
+                      help=f"記録した料理は、トップで「直近の料理を除外」を選ぶと、翌日から{config.RECENT_DAYS}日間候補から外れます。")
+    elif compare:
+        # 9) 未ログインでボタンがない理由を示す
+        st.caption(f"ログインすると、この案を今日の献立として記録できます（翌日から{config.RECENT_DAYS}日間、同じ料理を候補から外せます）。"
+                   "右上の「ログイン / 登録」はトップにあります。")
     if compare:
         show_savings(plan)
     show_ingredients(sel)
@@ -430,16 +462,28 @@ def show_plan(plan: dict, n: int, compare: bool = True) -> None:
     aux_reference = config.AUX_REFERENCE_BY_SEX.get(cond["sex"], config.AUX_REFERENCE)
     ad = opt.nutrition_adequacy(totals, target, aux_reference)
     shown = ad[ad["ratio_pct"].notna()]
+
+    def _bar_text(row) -> str:
+        """棒の右の文字。上限だけの基準（食塩）は「上限の◯%（OK）」、それ以外は「◯%（充足）」。"""
+        upper_only = pd.isna(row["lower"]) and pd.notna(row["upper"])
+        if upper_only:
+            return f"上限の{row['ratio_pct']:.0f}%（{'OK' if row['status'] == '充足' else row['status']}）"
+        return f"{row['ratio_pct']:.0f}%（{row['status']}）"
+
     fig = go.Figure(go.Bar(
         x=shown["ratio_pct"], y=[nutrient_name(k) for k in shown["nutrient"]], orientation="h",
         marker_color=[STATUS_COLOR.get(s, "#9aa0a6") for s in shown["status"]],
-        text=[f"{v:.0f}%（{s}）" for v, s in zip(shown["ratio_pct"], shown["status"])], textposition="outside",
+        text=[_bar_text(r) for _, r in shown.iterrows()], textposition="outside",
         hoverinfo="skip",
     ))
-    fig.add_vline(x=100, line_dash="dash", line_color="#52514e")
+    # 100% の線。以前は add_vline で引いていたが画面で見えなかったため、棒より手前に太めの破線で描く
+    fig.add_shape(type="line", x0=100, x1=100, y0=0, y1=1, yref="paper", layer="above",
+                  line=dict(color="#8a8f98", width=2, dash="dash"))
+    fig.add_annotation(x=100, y=1, yref="paper", text="基準（100%）", showarrow=False, yanchor="bottom",
+                       font=dict(size=13, color="#8a8f98"))
     fig.update_traces(marker_line_width=0, textfont_size=17)
     fig.update_layout(template="simple_white", height=80 + 60 * len(shown), showlegend=False, bargap=0.35,
-                      font=dict(size=16), xaxis_title="基準に対する割合（%）", margin=dict(l=10, r=110, t=10, b=50),
+                      font=dict(size=16), xaxis_title="基準に対する割合（%）", margin=dict(l=10, r=130, t=30, b=50),
                       paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
     # 右端の「○%（充足）」が切れないよう、横軸を最大値より広めにとる
     fig.update_xaxes(tickfont_size=15, title_font_size=16, range=[0, max(shown["ratio_pct"].max(), 100) * 1.3])
@@ -447,7 +491,7 @@ def show_plan(plan: dict, n: int, compare: bool = True) -> None:
     fig.update_yaxes(autorange="reversed")
     ui.section("栄養の充足度", "heart")
     st.plotly_chart(fig)
-    st.caption("基準は、下限（下限がなければ上限）に対する割合です。破線が100%です。")
+    st.caption("100%（破線）は基準の下限です。食塩のように上限だけが決まっている栄養は、上限に対する割合で、100%以下ならOKです。")
     if cond["sex"] == "female":
         st.caption("女性の鉄の推奨量は月経の有無で異なるため、このページでは判定していません。")
 
@@ -521,7 +565,7 @@ tabs = st.tabs([tab_label(n, p) for n, p in enumerate(plans)])
 for n_tab, (tab, plan) in enumerate(zip(tabs, plans)):
     with tab:
         show_plan(plan, n_tab)
-st.caption("案は、すでに選んだ案と2食以上違うものだけを並べています。")
+st.caption("似た案（3食のうち2食以上が同じもの）は省いて並べています。")
 
 with st.expander("出典と仮定値"):
     st.markdown(sources_markdown())
@@ -539,12 +583,13 @@ st.session_state["proposed_meals"] = proposed
 st.session_state["proposed_meals_user"] = user
 
 # ---------- 画面遷移 ----------
-b1, b2 = st.columns(2)
-if b1.button("好き度を登録する"):
+# 2026-12-18：2つのボタンの位置がばらばらだったため、同じ幅で横に並べる
+b1, b2 = st.columns(2, gap="small")
+if b1.button("好き度を登録する", icon=":material/favorite:", width="stretch"):
     like_pages = sorted((ROOT / "pages").glob("*好み*.py"))
     if like_pages:
         st.switch_page(f"pages/{like_pages[0].name}")
     else:
         st.info("好き度の登録ページは、まだ作成されていません。")
-if b2.button("条件を変更する"):
+if b2.button("条件を変更する", icon=":material/tune:", width="stretch"):
     st.switch_page("home.py")
